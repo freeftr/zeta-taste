@@ -138,14 +138,6 @@ async function renderRecommend(state, { force = false } = {}) {
 
   return [
     el('h2', {}, '이런 작품은 어때요?'),
-    el('p', { className: 'muted' }, '취향 태그를 겹쳐서 찾고, 이미 대화한 작품은 뺐어요.'),
-    el(
-      'ul',
-      { className: 'muted searches' },
-      searches.map((s) =>
-        el('li', {}, `${s.tags.map((t) => `#${t}`).join(' ')}: ${s.count.toLocaleString()}개 중 ${s.fetched}개 확인`),
-      ),
-    ),
     items.length
       ? el(
           'ul',
@@ -167,9 +159,23 @@ async function renderRecommend(state, { force = false } = {}) {
   ];
 }
 
-// ── 탭: 말 걸기 ──────────────────────────────────────
+// ── 탭: 알림 설정 ────────────────────────────────────
+// 사용자가 말 걸기를 끄는 설정은 없다. 우리가 보내는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내한다.
 
-function renderNudge(state) {
+function notificationStatus(level) {
+  const ok = level === 'granted';
+  return el(
+    'div',
+    { className: `notice ${ok ? 'ok' : 'off'}` },
+    el('div', { className: 'title' }, ok ? '크롬 알림이 켜져 있어요' : '크롬에서 이 확장의 알림이 꺼져 있어요'),
+    ok
+      ? el('p', { className: 'muted' }, '그래도 알림이 안 보이면 맥의 시스템 설정 > 알림 > Google Chrome 에서 알림 허용을 켜 주세요. 집중 모드가 켜져 있어도 알림이 숨겨져요.')
+      : el('p', { className: 'muted' }, '크롬 주소창에 chrome://extensions 를 열고 제타 취향 노트의 세부정보에서 알림을 다시 허용해 주세요. 맥의 시스템 설정 > 알림 > Google Chrome 도 함께 확인해 주세요.'),
+  );
+}
+
+async function renderNudge(state) {
+  const level = await chrome.notifications.getPermissionLevel();
   const now = Date.now();
   const plays = store.resolvedPlays(state);
   const metrics = computeMetrics(state.nudges, state.recClicks, state.plays, now);
@@ -196,6 +202,14 @@ function renderNudge(state) {
   });
 
   return [
+    el('h2', {}, '알림 상태'),
+    notificationStatus(level),
+    el(
+      'div',
+      { className: 'actions' },
+      el('button', { className: 'button primary', onclick: () => send('nudge-preview') }, '알림 미리보기'),
+    ),
+
     el('h2', {}, '하다가 멈춘 작품'),
     el('p', { className: 'muted' }, `${IDLE_DAYS}일 넘게 안 들어간 작품의 캐릭터가 하루 한 번까지 먼저 말을 걸어요.`),
     gender !== 'any'
@@ -216,11 +230,6 @@ function renderNudge(state) {
           ),
         )
       : empty('아직 멈춘 작품이 없어요.'),
-    el(
-      'div',
-      { className: 'actions' },
-      el('button', { className: 'button primary', onclick: () => send('nudge-preview') }, '지금 말 걸기 미리보기'),
-    ),
 
     el('h2', {}, '리텐션 지표'),
     el('p', { className: 'muted' }, '미리보기는 빼고 셉니다. 기록은 이 브라우저에만 있어요.'),
@@ -274,6 +283,11 @@ for (const button of document.querySelectorAll('[role="tab"]')) {
 }
 
 // 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
+// 알림을 껐다 켜면 알림 설정 탭을 다시 그린다.
+chrome.notifications.onPermissionLevelChanged.addListener(() => {
+  if (currentTab === 'nudge') render();
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.state && currentTab !== 'recommend') render();
 });

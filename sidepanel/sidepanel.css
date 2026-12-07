@@ -74,11 +74,6 @@ main {
   padding: 8px 16px 32px;
 }
 
-.searches {
-  margin: 8px 0 0;
-  padding-left: 16px;
-}
-
 .empty {
   margin-top: 40px;
   color: var(--muted);
@@ -253,4 +248,23 @@ button.card:hover {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+
+.notice {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.notice.ok {
+  border-color: rgba(80, 200, 140, 0.5);
+}
+
+.notice.off {
+  border-color: var(--accent);
+}
+
+.notice .title {
+  font-weight: 600;
 }
