@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueries, fetchSize, pickVariety, rankCandidates } from '../src/recommend.js';
+import { buildQueries, buildRefillQueries, fetchSize, pickVariety, pruneShown, rankCandidates, SHOWN_TTL_MS } from '../src/recommend.js';
 
 const taste = [
   { tag: '인외', share: 0.6 },
@@ -77,4 +77,17 @@ test('고른 작품은 점수순으로 보여 준다', () => {
   const { items } = pickVariety(pool, [], 5, () => 0.9);
   const scores = items.map((p) => p.score);
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
+});
+
+test('후보가 떨어지면 상위 태그 두 개 조합과 태그 하나짜리 검색을 이어서 받는다', () => {
+  const queries = buildRefillQueries(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+  assert.equal(queries.length, 6 + 6);
+  assert.deepEqual(queries[0], ['a', 'b']);
+  assert.deepEqual(queries.at(-1), ['f']);
+});
+
+test('보여 준 작품 기록은 14일이 지나면 지운다', () => {
+  const now = 100 * SHOWN_TTL_MS;
+  const kept = pruneShown({ old: now - SHOWN_TTL_MS - 1, recent: now - 1000 }, now);
+  assert.deepEqual(Object.keys(kept), ['recent']);
 });

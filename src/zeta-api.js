@@ -47,15 +47,21 @@ const tagKeyword = (tags) => encodeURIComponent(tags.map((t) => `#${normalizeTag
 const PAGE_SIZE = 50;
 
 // 태그가 모두 붙은 작품을 max 개까지 다음 쪽으로 넘겨 가며 받는다.
+// 검색 한 쪽(최대 50개)을 받는다. 다음 쪽이 없으면 nextCursor 는 null.
+export async function searchPage(tags, cursor = null) {
+  const query = `keyword=${tagKeyword(tags)}&limit=${PAGE_SIZE}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+  const body = await get(`/v2/plots/search?${query}`);
+  const plots = (body.items ?? []).filter((item) => item.plot).map((item) => normalizePlot(item.plot));
+  return { plots, nextCursor: plots.length ? body.nextCursor ?? null : null };
+}
+
 export async function searchByTags(tags, max) {
   const plots = [];
   let cursor = null;
   do {
-    const query = `keyword=${tagKeyword(tags)}&limit=${PAGE_SIZE}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-    const body = await get(`/v2/plots/search?${query}`);
-    const page = (body.items ?? []).filter((item) => item.plot).map((item) => normalizePlot(item.plot));
-    plots.push(...page);
-    cursor = page.length ? body.nextCursor : null;
+    const page = await searchPage(tags, cursor);
+    plots.push(...page.plots);
+    cursor = page.nextCursor;
   } while (cursor && plots.length < max);
   return plots.slice(0, max);
 }

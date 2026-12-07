@@ -6,8 +6,12 @@ export const QUERY_TAGS = 4;
 export const FULL_FETCH_LIMIT = 200;
 // 그보다 많으면 제타가 앞에 둔 작품만 받는다.
 export const PARTIAL_FETCH = 100;
-// 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다. "다시 찾기"로 섞어 보여 줄 후보 묶음이기도 하다.
+// 처음 추천할 때 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다.
 export const TARGET_CANDIDATES = 40;
+// 남은 후보가 이보다 적으면 검색 다음 쪽을 더 받는다.
+export const REFILL_BELOW = 20;
+// 한 번 보여 준 작품은 이 기간 동안 다시 보여 주지 않는다.
+export const SHOWN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // 한 번에 보여 주는 추천 수
 export const SHOW_COUNT = 10;
 
@@ -102,4 +106,22 @@ export function pickVariety(pool, shown, count = SHOW_COUNT, rand = Math.random)
   }
   picked.sort((a, b) => b.score - a.score);
   return { items: picked, shown: [...seen, ...picked.map((p) => p.id)] };
+}
+
+/**
+ * 후보가 떨어졌을 때 이어서 받을 검색 조합. 좁은 조합은 금방 끝나니,
+ * 상위 태그 두 개 조합과 태그 하나짜리 넓은 검색을 돌아가며 다음 쪽을 받는다.
+ * 태그 하나짜리는 수천에서 수만 개라 사실상 끝없이 새 후보가 나온다.
+ */
+export function buildRefillQueries(tasteTags) {
+  const pairs = combinations(tasteTags.slice(0, QUERY_TAGS), 2);
+  const singles = tasteTags.slice(0, 6).map((t) => [t]);
+  return [...pairs, ...singles];
+}
+
+export const queryKey = (tags) => tags.join('+');
+
+// 기간이 지난 "보여 준 작품" 기록을 지운다.
+export function pruneShown(shownAt, now) {
+  return Object.fromEntries(Object.entries(shownAt ?? {}).filter(([, at]) => now - at < SHOWN_TTL_MS));
 }

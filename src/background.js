@@ -2,9 +2,21 @@
 
 import * as store from './store.js';
 import { isWatching } from './activity.js';
-import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } from './zeta-api.js';
+import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
 import { computeTaste } from './taste.js';
-import { buildQueries, fetchSize, pickVariety, QUERY_TAGS, rankCandidates, SHOW_COUNT, TARGET_CANDIDATES } from './recommend.js';
+import {
+  buildQueries,
+  buildRefillQueries,
+  fetchSize,
+  pickVariety,
+  pruneShown,
+  QUERY_TAGS,
+  queryKey,
+  rankCandidates,
+  REFILL_BELOW,
+  SHOW_COUNT,
+  TARGET_CANDIDATES,
+} from './recommend.js';
 import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
 import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
@@ -200,41 +212,58 @@ async function getRecommendations(force = false) {
   const taste = computeTaste(plays, state.plots, store.tagCountMap(state));
   if (!taste.length) return { items: [], searches: [] };
 
-  const topTags = taste.slice(0, QUERY_TAGS).map((t) => t.tag);
-  const tasteKey = topTags.join(',');
-  const cached = state.recommendations;
-  const fresh = cached?.pool && cached.tasteKey === tasteKey && Date.now() - cached.at < RECOMMEND_CACHE_MS;
-  if (fresh && !force) return cached;
-  // "다시 찾기"는 검색을 다시 하지 않고, 모아 둔 후보에서 아직 안 보여 준 작품을 섞어 고른다.
-  if (fresh && force) {
-    const { items, shown } = pickVariety(cached.pool, cached.shown ?? []);
-    const next = { ...cached, items, shown };
-    await store.update((s) => {
-      s.recommendations = next;
-    });
-    return next;
+  const tasteTags = taste.map((t) => t.tag);
+  const tasteKey = tasteTags.slice(0, QUERY_TAGS).join(',');
+  const now = Date.now();
+  const cached = state.recommendations?.tasteKey === tasteKey ? state.recommendations : null;
+  if (cached?.items && !force && now - cached.at < RECOMMEND_CACHE_MS) return cached;
+
+  // 이미 대화한 작품과 최근 보여 준 작품은 후보에서 뺀다.
+  const shownAt = pruneShown(cached?.shownAt, now);
+  const excluded = new Set([...Object.keys(plays), ...Object.keys(shownAt)]);
+  const pool = new Map((cached?.pool ?? []).filter((p) => !excluded.has(p.id)).map((p) => [p.id, p]));
+  const cursors = { ...(cached?.cursors ?? {}) };
+  const searches = cached?.searches ?? [];
+  const add = (plots) => plots.forEach((p) => !excluded.has(p.id) && pool.set(p.id, p));
+
+  // 처음에는 좁은 조합부터 검색해 취향이 가장 잘 맞는 후보를 모은다.
+  if (!cached) {
+    for (const tags of buildQueries(tasteTags)) {
+      if (pool.size >= TARGET_CANDIDATES) break;
+      const count = await countByTags(tags).catch(() => 0);
+      const size = fetchSize(count);
+      if (!size) continue;
+      add(await searchByTags(tags, size).catch(() => []));
+      searches.push({ tags, count });
+    }
   }
 
-  const played = new Set(Object.keys(plays));
-  const pool = new Map();
-  const searches = [];
-  const unplayedCount = () => [...pool.keys()].filter((id) => !played.has(id)).length;
-
-  // 좁은 조합부터 검색하고, 안 해 본 후보가 충분히 모이면 멈춘다.
-  for (const tags of buildQueries(topTags)) {
-    if (unplayedCount() >= TARGET_CANDIDATES) break;
-    const count = await countByTags(tags).catch(() => 0);
-    const size = fetchSize(count);
-    if (!size) continue;
-    const plots = await searchByTags(tags, size).catch(() => []);
-    for (const plot of plots) pool.set(plot.id, plot);
-    searches.push({ tags, count, fetched: plots.length });
+  // 후보가 떨어지면 넓은 조합의 다음 쪽을 돌아가며 받는다. 받은 곳까지는 커서로 기억한다.
+  const refill = buildRefillQueries(tasteTags).filter((tags) => cursors[queryKey(tags)] !== null);
+  for (let i = 0; pool.size < REFILL_BELOW && i < refill.length; i++) {
+    const key = queryKey(refill[i]);
+    const page = await searchPage(refill[i], cursors[key]).catch(() => null);
+    if (!page) continue;
+    cursors[key] = page.nextCursor;
+    add(page.plots);
   }
 
-  // 점수순 후보를 묶음으로 보관하고, 처음에는 상위 작품을 보여 준다.
-  const ranked = rankCandidates([...pool.values()], taste, [...played], TARGET_CANDIDATES);
-  const items = ranked.slice(0, SHOW_COUNT);
-  const recommendations = { at: Date.now(), tasteKey, searches, pool: ranked, items, shown: items.map((p) => p.id) };
+  const ranked = rankCandidates([...pool.values()], taste, [...excluded], Infinity);
+  // 처음에는 가장 잘 맞는 작품을, 다시 찾기에서는 점수 가중 무작위로 고른다.
+  const items = force ? pickVariety(ranked, [], SHOW_COUNT).items : ranked.slice(0, SHOW_COUNT);
+  for (const p of items) shownAt[p.id] = now;
+  const shownIds = new Set(items.map((p) => p.id));
+
+  const recommendations = {
+    at: now,
+    tasteKey,
+    searches,
+    items,
+    shownAt,
+    cursors,
+    // 저장소가 너무 커지지 않게 남은 후보는 200개까지만 둔다.
+    pool: ranked.filter((p) => !shownIds.has(p.id)).slice(0, 200),
+  };
   await store.update((s) => {
     s.recommendations = recommendations;
   });
