@@ -35,15 +35,31 @@ export async function getPlot(plotId) {
   return normalizePlot(await get(`/v1/plots/${plotId}`));
 }
 
-export async function searchByTag(tag) {
-  const keyword = encodeURIComponent(`#${normalizeTag(tag)}`);
-  const body = await get(`/v2/plots/search?keyword=${keyword}`);
-  return (body.items ?? []).filter((item) => item.plot).map((item) => normalizePlot(item.plot));
+// 태그를 여러 개 넣으면 제타 검색은 태그가 모두 붙은 작품만 돌려준다. 예: "#늑대 #인외"
+const tagKeyword = (tags) => encodeURIComponent(tags.map((t) => `#${normalizeTag(t)}`).join(' '));
+
+// 한 번에 최대 50개까지 준다. 더 크게 달라고 해도 50개다.
+const PAGE_SIZE = 50;
+
+// 태그가 모두 붙은 작품을 max 개까지 다음 쪽으로 넘겨 가며 받는다.
+export async function searchByTags(tags, max) {
+  const plots = [];
+  let cursor = null;
+  do {
+    const query = `keyword=${tagKeyword(tags)}&limit=${PAGE_SIZE}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    const body = await get(`/v2/plots/search?${query}`);
+    const page = (body.items ?? []).filter((item) => item.plot).map((item) => normalizePlot(item.plot));
+    plots.push(...page);
+    cursor = page.length ? body.nextCursor : null;
+  } while (cursor && plots.length < max);
+  return plots.slice(0, max);
 }
 
-// 이 태그가 붙은 제타 전체 작품 수. 흔한 태그를 깎는 데 쓴다.
-export async function getTagCount(tag) {
-  const keyword = encodeURIComponent(`#${normalizeTag(tag)}`);
-  const body = await get(`/v2/plots/search/plot-count?keyword=${keyword}`);
+// 태그가 모두 붙은 제타 전체 작품 수
+export async function countByTags(tags) {
+  const body = await get(`/v2/plots/search/plot-count?keyword=${tagKeyword(tags)}`);
   return body.count ?? 0;
 }
+
+// 태그 하나의 작품 수. 흔한 태그를 깎는 데 쓴다.
+export const getTagCount = (tag) => countByTags([tag]);

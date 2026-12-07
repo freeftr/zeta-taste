@@ -1,9 +1,9 @@
 // 서비스 워커. 시간 기록, 작품 정보 캐시, 추천 계산, 말 걸기 알림을 맡는다.
 
 import * as store from './store.js';
-import { getPlot, getTagCount, plotUrl, roomUrl, searchByTag } from './zeta-api.js';
+import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } from './zeta-api.js';
 import { computeTaste } from './taste.js';
-import { rankCandidates } from './recommend.js';
+import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
 import { pickNudge } from './nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -112,25 +112,37 @@ async function ensureTagCounts(tags) {
 
 // ── 추천 ────────────────────────────────────────────
 
-const SEARCH_TAGS = 3;
-
 async function getRecommendations(force = false) {
   const state = await store.load();
   const plays = store.resolvedPlays(state);
   const taste = computeTaste(plays, state.plots, store.tagCountMap(state));
-  if (!taste.length) return { items: [], taste };
+  if (!taste.length) return { items: [], searches: [] };
 
-  const tasteKey = taste.slice(0, SEARCH_TAGS).map((t) => t.tag).join(',');
+  const topTags = taste.slice(0, QUERY_TAGS).map((t) => t.tag);
+  const tasteKey = topTags.join(',');
   const cached = state.recommendations;
   if (!force && cached?.tasteKey === tasteKey && Date.now() - cached.at < RECOMMEND_CACHE_MS) {
     return cached;
   }
 
-  const searchTags = taste.slice(0, SEARCH_TAGS).map((t) => t.tag);
-  const results = await Promise.all(searchTags.map((tag) => searchByTag(tag).catch(() => [])));
-  const items = rankCandidates(results.flat(), taste, Object.keys(plays));
+  const played = new Set(Object.keys(plays));
+  const pool = new Map();
+  const searches = [];
+  const unplayedCount = () => [...pool.keys()].filter((id) => !played.has(id)).length;
 
-  const recommendations = { at: Date.now(), tasteKey, searchTags, items };
+  // 좁은 조합부터 검색하고, 안 해 본 후보가 충분히 모이면 멈춘다.
+  for (const tags of buildQueries(topTags)) {
+    if (unplayedCount() >= TARGET_CANDIDATES) break;
+    const count = await countByTags(tags).catch(() => 0);
+    const size = fetchSize(count);
+    if (!size) continue;
+    const plots = await searchByTags(tags, size).catch(() => []);
+    for (const plot of plots) pool.set(plot.id, plot);
+    searches.push({ tags, count, fetched: plots.length });
+  }
+
+  const items = rankCandidates([...pool.values()], taste, [...played]);
+  const recommendations = { at: Date.now(), tasteKey, searches, items };
   await store.update((s) => {
     s.recommendations = recommendations;
   });

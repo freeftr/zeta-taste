@@ -1,5 +1,46 @@
 // 취향 태그와 겹치는 작품을 고른다. 순수 함수.
 
+// 검색에 쓸 취향 상위 태그 수
+export const QUERY_TAGS = 4;
+// 조합 안 작품이 이 수 이하면 끝까지 다 받는다.
+export const FULL_FETCH_LIMIT = 200;
+// 그보다 많으면 제타가 앞에 둔 작품만 받는다.
+export const PARTIAL_FETCH = 100;
+// 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다.
+export const TARGET_CANDIDATES = 30;
+
+function combinations(items, size) {
+  if (size === 0) return [[]];
+  return items.flatMap((item, i) =>
+    combinations(items.slice(i + 1), size - 1).map((rest) => [item, ...rest]),
+  );
+}
+
+/**
+ * 태그 하나로 검색하면 수만 개라 앞쪽만 보게 된다.
+ * 취향 상위 태그를 겹쳐 검색하면 범위가 수십에서 수백 개로 줄어 끝까지 볼 수 있다.
+ * 그래서 가장 좁은 조합(태그 세 개)부터 넓은 조합(태그 하나) 순서로 검색한다.
+ * 같은 크기 안에서는 취향 순위가 높은 태그가 들어간 조합이 먼저다.
+ * @param topTags 취향 순위대로 정렬된 태그
+ * @returns [[tag]] 검색 순서
+ */
+export function buildQueries(topTags) {
+  const tags = topTags.slice(0, QUERY_TAGS);
+  const rank = new Map(tags.map((t, i) => [t, i]));
+  const rankSum = (combo) => combo.reduce((sum, t) => sum + rank.get(t), 0);
+  const queries = [];
+  for (let size = Math.min(3, tags.length); size >= 1; size--) {
+    queries.push(...combinations(tags, size).sort((a, b) => rankSum(a) - rankSum(b)));
+  }
+  return queries;
+}
+
+// 조합 안 작품 수를 보고 몇 개를 받을지 정한다.
+export function fetchSize(count) {
+  if (!count) return 0;
+  return count <= FULL_FETCH_LIMIT ? count : PARTIAL_FETCH;
+}
+
 /**
  * @param candidates [{ id, tags, interactionCount }]
  * @param taste      computeTaste 결과

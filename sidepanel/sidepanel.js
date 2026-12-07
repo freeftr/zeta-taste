@@ -132,12 +132,19 @@ async function renderRecommend(state, { force = false } = {}) {
   const res = await send('get-recommendations', { force });
   if (!res?.ok) return empty(`추천을 불러오지 못했어요. ${res?.error ?? ''}`);
 
-  const { items, searchTags } = res.result;
-  if (!searchTags?.length) return empty('대화 기록이 쌓이면 비슷한 작품을 추천해 드려요.');
+  const { items, searches } = res.result;
+  if (!searches) return empty('대화 기록이 쌓이면 비슷한 작품을 추천해 드려요.');
 
   return [
     el('h2', {}, '이런 작품은 어때요?'),
-    el('p', { className: 'muted' }, `${searchTags.map((t) => `#${t}`).join(' ')} 태그로 찾고, 이미 대화한 작품은 뺐어요.`),
+    el('p', { className: 'muted' }, '취향 태그를 겹쳐서 찾고, 이미 대화한 작품은 뺐어요.'),
+    el(
+      'ul',
+      { className: 'muted searches' },
+      searches.map((s) =>
+        el('li', {}, `${s.tags.map((t) => `#${t}`).join(' ')}: ${s.count.toLocaleString()}개 중 ${s.fetched}개 확인`),
+      ),
+    ),
     items.length
       ? el(
           'ul',
