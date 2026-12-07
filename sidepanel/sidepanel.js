@@ -167,7 +167,7 @@ function notificationStatus(level) {
     el('div', { className: 'title' }, ok ? '크롬 알림이 켜져 있어요' : '크롬에서 이 확장의 알림이 꺼져 있어요'),
     ok
       ? el('p', { className: 'muted' }, '그래도 알림이 안 보이면 맥의 시스템 설정 > 알림 > Google Chrome 에서 알림 허용을 켜 주세요. 집중 모드가 켜져 있어도 알림이 숨겨져요.')
-      : el('p', { className: 'muted' }, '크롬 주소창에 chrome://extensions 를 열고 제타 취향 노트의 세부정보에서 알림을 다시 허용해 주세요. 맥의 시스템 설정 > 알림 > Google Chrome 도 함께 확인해 주세요.'),
+      : el('p', { className: 'muted' }, '크롬 주소창에 chrome://extensions 를 열고 나의 Zeta MBTI의 세부정보에서 알림을 다시 허용해 주세요. 맥의 시스템 설정 > 알림 > Google Chrome 도 함께 확인해 주세요.'),
   );
 }
 

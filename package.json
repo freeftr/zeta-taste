@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "제타 취향 노트 크롬 확장",
+  "description": "나의 Zeta MBTI 크롬 확장",
   "scripts": {
     "test": "node --test tests/*.test.js"
   }
