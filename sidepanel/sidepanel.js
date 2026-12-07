@@ -74,7 +74,6 @@ function renderRanking(state) {
 
   return [
     el('h2', {}, '가장 오래 함께한 캐릭터'),
-    el('p', { className: 'muted' }, '화면을 보고 있을 때만 셉니다. 90초 동안 움직임이 없으면 멈춰요.'),
     el(
       'ol',
       { className: 'list' },
@@ -114,7 +113,6 @@ function renderTaste(state) {
       el('div', { className: 'label' }, type.focus),
     ),
     el('h2', {}, '취향 태그'),
-    el('p', { className: 'muted' }, '머문 시간만큼 점수를 주고, 제타에 흔한 태그(hl, 로맨스 같은)는 덜 셉니다.'),
     type.top.map((t) =>
       el(
         'div',
