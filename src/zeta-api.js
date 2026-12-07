@@ -24,7 +24,7 @@ export function normalizePlot(plot) {
     characterName: plot.firstCharacterName ?? plot.characters?.[0]?.name ?? plot.name,
     imageUrl: plot.imageUrl,
     tags: cleanTags(plot.hashtags, [creator.nickname, creator.username].filter(Boolean)),
-    // 한 줄 소개는 대부분 캐릭터가 직접 하는 대사라 말 걸기 문구로 쓴다.
+    // 한 줄 소개. 말 걸기에서 캐릭터가 존댓말을 쓰는지 판단하는 데 쓴다.
     line: plot.shortDescription ?? '',
     interactionCount: plot.interactionCount ?? 0,
     fetchedAt: Date.now(),

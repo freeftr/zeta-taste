@@ -6,7 +6,7 @@ const KEY = 'state';
 export const DEFAULT_SETTINGS = {
   nudgeEnabled: true,
   idleDays: 3,
-  hideLine: false,
+  discreet: false,
 };
 
 function emptyState() {

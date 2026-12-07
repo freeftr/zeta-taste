@@ -237,8 +237,8 @@ function renderNudge(state) {
     el(
       'label',
       { className: 'setting' },
-      el('span', {}, '알림에 대사 숨기기', el('div', { className: 'muted' }, '다른 사람이 화면을 볼 수 있을 때')),
-      el('input', { type: 'checkbox', checked: settings.hideLine, onchange: (e) => updateSetting({ hideLine: e.target.checked }) }),
+      el('span', {}, '알림에 캐릭터 숨기기', el('div', { className: 'muted' }, '다른 사람이 화면을 볼 수 있을 때')),
+      el('input', { type: 'checkbox', checked: settings.discreet, onchange: (e) => updateSetting({ discreet: e.target.checked }) }),
     ),
 
     el('h2', {}, '리텐션 지표'),

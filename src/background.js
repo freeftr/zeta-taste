@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } from './zeta-api.js';
 import { computeTaste } from './taste.js';
 import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
-import { pickNudge } from './nudge.js';
+import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
@@ -182,13 +182,14 @@ async function checkNudge({ preview = false } = {}) {
     s.nudges.push({ plotId, sentAt, preview });
   });
 
-  const line = state.settings.hideLine || !plot.line ? '오랜만이에요. 다시 이야기하러 올래요?' : plot.line;
+  const days = daysSince(state.plays[plotId].lastAt, sentAt);
+  const text = nudgeMessage(plot, days, sentAt, { discreet: state.settings.discreet });
   await chrome.notifications.create(`nudge:${plotId}:${sentAt}`, {
     type: 'basic',
-    iconUrl: await notificationIcon(plot.imageUrl),
-    title: plot.characterName,
-    message: line,
-    contextMessage: plot.name,
+    iconUrl: text.showCharacter ? await notificationIcon(plot.imageUrl) : chrome.runtime.getURL('icons/icon128.png'),
+    title: text.title,
+    message: text.message,
+    contextMessage: text.context,
     priority: 1,
   });
   return plotId;

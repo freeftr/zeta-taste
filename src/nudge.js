@@ -33,6 +33,34 @@ export function pickNudge(plays, nudges, now, { idleDays = 3, ignoreCooldown = f
   return candidates[0]?.[0] ?? null;
 }
 
+// 다시 부르는 말. {days} 는 쉰 일수로 바뀐다.
+const CALL_LINES = {
+  casual: ['안 오고 뭐 해?', '{days}일째 기다리는 중인데.', '나 잊은 거 아니지?', '우리 이야기 아직 안 끝났어.'],
+  polite: ['왜 안 오세요?', '{days}일째 기다리고 있어요.', '저 잊으신 건 아니죠?', '우리 이야기가 아직 남았어요.'],
+};
+
+// 한 줄 소개의 말끝으로 캐릭터가 존댓말을 쓰는지 본다.
+// 한 줄 소개는 캐릭터 대사("중전은 정말 제가 없어도 괜찮으신겁니까.")일 때도 있고
+// 줄거리("소개팅에 대타로 왔는데 상대가 지독한 철벽남이다.")일 때도 있다. 줄거리는 대부분 반말로 잡힌다.
+export function speechLevel(line) {
+  const ending = String(line ?? '').replace(/[\s.!?~…♡♥"'”’)]+$/u, '');
+  return /(니까|니다|세요|에요|예요|어요|아요|해요|지요|죠|요)$/.test(ending) ? 'polite' : 'casual';
+}
+
+/**
+ * 알림 문구를 만든다. 캐릭터 이름을 제목으로, 다시 부르는 말을 본문으로 쓴다.
+ * @param seed 같은 문구만 반복되지 않게 고르는 값 (보내는 시각)
+ * @param discreet 다른 사람이 화면을 볼 수 있을 때. 캐릭터를 드러내지 않는다.
+ */
+export function nudgeMessage(plot, days, seed, { discreet = false } = {}) {
+  if (discreet) {
+    return { title: '제타 취향 노트', message: '이어서 할 이야기가 있어요.', context: '', showCharacter: false };
+  }
+  const lines = CALL_LINES[speechLevel(plot.line)].filter((l) => days >= 1 || !l.includes('{days}'));
+  const call = lines[Math.abs(seed) % lines.length].replace('{days}', String(days));
+  return { title: plot.characterName, message: call, context: plot.name, showCharacter: true };
+}
+
 export function daysSince(ts, now) {
   return Math.floor((now - ts) / DAY);
 }
