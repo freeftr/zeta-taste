@@ -5,6 +5,7 @@ import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } fro
 import { computeTaste } from './taste.js';
 import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
 import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
+import { matchesGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
@@ -88,13 +89,53 @@ function markReturned(s, now) {
 
 async function ensurePlot(plotId) {
   const { plots } = await store.load();
-  if (plots[plotId] && Date.now() - plots[plotId].fetchedAt < PLOT_CACHE_MS) return plots[plotId];
-  const plot = await getPlot(plotId);
-  await store.update((s) => {
-    s.plots[plotId] = plot;
+  const cached = plots[plotId];
+  // 첫 장면(intro)이 없는 옛 캐시는 다시 받는다.
+  if (cached && cached.intro !== undefined && Date.now() - cached.fetchedAt < PLOT_CACHE_MS) return cached;
+  const fresh = await getPlot(plotId);
+  const plot = await store.update((s) => {
+    // 작품 정보를 새로 받아도 이미 만든 문구는 남긴다.
+    s.plots[plotId] = { ...fresh, voice: s.plots[plotId]?.voice };
+    return s.plots[plotId];
   });
   await ensureTagCounts(plot.tags);
   return plot;
+}
+
+// ── 캐릭터 말투 문구 ──────────────────────────────────
+
+const VOICE_CACHE_MS = 30 * DAY;
+const VOICE_TIMEOUT_MS = 15_000;
+
+async function clientId() {
+  return store.update((s) => (s.clientId ??= crypto.randomUUID()));
+}
+
+// 문구 서버에서 캐릭터 말투 문구와 성별을 받아 작품 정보에 붙인다.
+// 서버가 없거나 실패하면 그대로 두고, 말 걸기는 템플릿 문구로 나간다.
+async function ensureVoice(plot) {
+  if (!VOICE_SERVER_URL) return plot;
+  if (plot.voice && Date.now() - plot.voice.fetchedAt < VOICE_CACHE_MS) return plot;
+
+  let voice;
+  try {
+    const res = await fetch(VOICE_SERVER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(voiceRequest(await clientId(), plot)),
+      signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
+    });
+    if (res.ok) voice = { ...(await res.json()), fetchedAt: Date.now() };
+    // 422 는 서버가 이 작품으로는 문구를 못 만든다는 뜻이라 한동안 다시 묻지 않는다.
+    else if (res.status === 422) voice = { unavailable: true, fetchedAt: Date.now() };
+    else return plot;
+  } catch {
+    return plot;
+  }
+  return store.update((s) => {
+    s.plots[plot.id] = { ...s.plots[plot.id], voice };
+    return s.plots[plot.id];
+  });
 }
 
 async function ensureTagCounts(tags) {
@@ -170,13 +211,24 @@ async function checkNudge({ preview = false } = {}) {
     if (now - state.lastSeenAt < ACTIVE_NOW_MS) return null;
   }
 
-  const plotId = pickNudge(store.resolvedPlays(state), state.nudges, now, {
-    idleDays: state.settings.idleDays,
-    ignoreCooldown: preview,
-  });
+  // 보고 싶은 성별이 아닌 캐릭터는 빼고 다시 고른다. 성별은 문구 서버가 알려 준다.
+  const exclude = new Set();
+  let plotId = null;
+  let plot = null;
+  for (let tries = 0; tries < 5; tries++) {
+    plotId = pickNudge(store.resolvedPlays(state), state.nudges, now, {
+      idleDays: state.settings.idleDays,
+      ignoreCooldown: preview,
+      exclude,
+    });
+    if (!plotId) return null;
+    plot = await ensureVoice(await ensurePlot(plotId));
+    if (matchesGender(plot, state.settings.characterGender)) break;
+    exclude.add(plotId);
+    plotId = null;
+  }
   if (!plotId) return null;
 
-  const plot = await ensurePlot(plotId);
   const sentAt = Date.now();
   await store.update((s) => {
     s.nudges.push({ plotId, sentAt, preview });

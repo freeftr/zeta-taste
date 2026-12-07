@@ -2,6 +2,7 @@
 // 공식 공개 API 가 아니라서 응답 모양이 바뀌면 여기만 고치면 된다.
 
 import { cleanTags, normalizeTag } from './taste.js';
+import { characterTexts, introExcerpt } from './voice.js';
 
 const API = 'https://api.zeta-ai.io';
 const WEB = 'https://zeta-ai.io/ko';
@@ -31,8 +32,10 @@ export function normalizePlot(plot) {
   };
 }
 
+// 상세 조회에만 첫 장면이 있다. 말 걸기 문구를 캐릭터 말투로 만들 때 쓴다.
 export async function getPlot(plotId) {
-  return normalizePlot(await get(`/v1/plots/${plotId}`));
+  const detail = await get(`/v1/plots/${plotId}`);
+  return { ...normalizePlot(detail), intro: introExcerpt(characterTexts(detail)) };
 }
 
 // 태그를 여러 개 넣으면 제타 검색은 태그가 모두 붙은 작품만 돌려준다. 예: "#늑대 #인외"

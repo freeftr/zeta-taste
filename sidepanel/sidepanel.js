@@ -237,6 +237,20 @@ function renderNudge(state) {
     el(
       'label',
       { className: 'setting' },
+      el('span', {}, '말을 걸 캐릭터', el('div', { className: 'muted' }, '성별을 알 수 없는 캐릭터는 그대로 둬요')),
+      el(
+        'select',
+        { onchange: (e) => updateSetting({ characterGender: e.target.value }) },
+        [
+          ['any', '상관없음'],
+          ['male', '남자'],
+          ['female', '여자'],
+        ].map(([value, label]) => el('option', { value, selected: value === settings.characterGender }, label)),
+      ),
+    ),
+    el(
+      'label',
+      { className: 'setting' },
       el('span', {}, '알림에 캐릭터 숨기기', el('div', { className: 'muted' }, '다른 사람이 화면을 볼 수 있을 때')),
       el('input', { type: 'checkbox', checked: settings.discreet, onchange: (e) => updateSetting({ discreet: e.target.checked }) }),
     ),

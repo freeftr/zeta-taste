@@ -14,9 +14,10 @@ export const GLOBAL_COOLDOWN = DAY;
  * @param nudges [{ plotId, sentAt, preview }]
  * @param idleDays 이만큼 손을 놓은 작품이 대상
  * @param ignoreCooldown 미리보기 버튼용. 쉬는 기간과 경과 일수를 무시한다.
+ * @param exclude 이번에 고르지 않을 작품 (예: 보고 싶은 성별이 아닌 캐릭터)
  * @returns plotId 또는 null
  */
-export function pickNudge(plays, nudges, now, { idleDays = 3, ignoreCooldown = false } = {}) {
+export function pickNudge(plays, nudges, now, { idleDays = 3, ignoreCooldown = false, exclude = new Set() } = {}) {
   const real = nudges.filter((n) => !n.preview);
   if (!ignoreCooldown && real.some((n) => now - n.sentAt < GLOBAL_COOLDOWN)) return null;
 
@@ -25,7 +26,7 @@ export function pickNudge(plays, nudges, now, { idleDays = 3, ignoreCooldown = f
   );
 
   const candidates = Object.entries(plays)
-    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS)
+    .filter(([id, p]) => p.seconds >= MIN_PLAY_SECONDS && !exclude.has(id))
     .filter(([id, p]) => ignoreCooldown || (now - p.lastAt >= idleDays * DAY && !resting.has(id)))
     // 가장 오래 함께한 캐릭터가 먼저 말을 건다.
     .sort(([, a], [, b]) => b.seconds - a.seconds);
@@ -56,8 +57,11 @@ export function nudgeMessage(plot, days, seed, { discreet = false } = {}) {
   if (discreet) {
     return { title: '제타 취향 노트', message: '이어서 할 이야기가 있어요.', context: '', showCharacter: false };
   }
-  const lines = CALL_LINES[speechLevel(plot.line)].filter((l) => days >= 1 || !l.includes('{days}'));
-  const call = lines[Math.abs(seed) % lines.length].replace('{days}', String(days));
+  // 서버가 캐릭터 말투로 만든 문구가 있으면 그걸 쓰고, 없으면 템플릿을 쓴다.
+  const source = plot.voice?.lines?.length ? plot.voice.lines : CALL_LINES[plot.voice?.speech ?? speechLevel(plot.line)];
+  const usable = source.filter((l) => days >= 1 || !l.includes('{days}'));
+  const lines = usable.length ? usable : CALL_LINES[speechLevel(plot.line)].filter((l) => !l.includes('{days}'));
+  const call = lines[Math.abs(seed) % lines.length].replaceAll('{days}', String(days));
   return { title: plot.characterName, message: call, context: plot.name, showCharacter: true };
 }
 

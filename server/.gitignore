@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+infra/.terraform/
+infra/*.tfstate*
+infra/.terraform.lock.hcl
+infra/*.tfvars

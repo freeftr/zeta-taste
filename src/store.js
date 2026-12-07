@@ -7,6 +7,8 @@ export const DEFAULT_SETTINGS = {
   nudgeEnabled: true,
   idleDays: 3,
   discreet: false,
+  // 말 걸기를 보낼 캐릭터 성별: any, male, female
+  characterGender: 'any',
 };
 
 function emptyState() {
@@ -24,6 +26,8 @@ function emptyState() {
     recClicks: [],
     recommendations: null,
     lastSeenAt: 0,
+    // 문구 서버에 보내는 무작위 설치 ID. 제타 계정과 연결되지 않는다.
+    clientId: null,
   };
 }
 
