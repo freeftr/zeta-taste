@@ -1,6 +1,7 @@
 // 서비스 워커. 시간 기록, 작품 정보 캐시, 추천 계산, 말 걸기 알림을 맡는다.
 
 import * as store from './store.js';
+import { isWatching } from './activity.js';
 import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } from './zeta-api.js';
 import { computeTaste } from './taste.js';
 import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
@@ -26,7 +27,9 @@ function setup() {
 // ── 메시지 ──────────────────────────────────────────
 
 const handlers = {
-  tick: (msg) => recordTick(msg),
+  tick: (msg, sender) => recordTick(msg, sender),
+  'frame-activity': (_msg, sender) => markFrameActivity(sender),
+  'room-links': (msg) => linkRooms(msg.pairs),
   'get-recommendations': (msg) => getRecommendations(msg.force),
   'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
@@ -34,10 +37,10 @@ const handlers = {
   reset: () => store.reset(),
 };
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
-  Promise.resolve(handler(msg))
+  Promise.resolve(handler(msg, sender))
     .then((result) => sendResponse({ ok: true, result }))
     .catch((error) => sendResponse({ ok: false, error: String(error?.message ?? error) }));
   return true; // 비동기 응답
@@ -45,17 +48,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 // ── 시간 기록 ────────────────────────────────────────
 
-async function recordTick({ seconds, roomId, plotHint }) {
+// 탭마다 대화 iframe 에서 마지막으로 움직임이 있었던 시각.
+// 서비스 워커가 잠들면 비지만, 다음 움직임이 오면 다시 찬다.
+const frameActivity = new Map();
+
+function markFrameActivity(sender) {
+  if (sender.tab?.id == null || !sender.tab.url?.startsWith('https://zeta-ai.io/')) return;
+  frameActivity.set(sender.tab.id, Date.now());
+}
+
+async function recordTick({ seconds, roomId, activeAt }, sender) {
   const now = Date.now();
+  if (!isWatching(activeAt, frameActivity.get(sender.tab?.id), now)) return;
   const plotId = await store.update((s) => {
     s.lastSeenAt = now;
     markReturned(s, now);
     if (!roomId) return null;
 
-    if (plotHint && !s.rooms[roomId]) {
-      s.rooms[roomId] = plotHint;
-      mergeRoomInto(s, roomId, plotHint);
-    }
     const resolved = s.rooms[roomId] ?? null;
     const key = resolved ?? `room:${roomId}`;
     const play = (s.plays[key] ??= { seconds: 0, firstAt: now, lastAt: now, roomId });
@@ -67,15 +76,35 @@ async function recordTick({ seconds, roomId, plotHint }) {
   if (plotId) await ensurePlot(plotId);
 }
 
-// 작품을 찾기 전에 쌓인 시간을 작품 쪽으로 옮긴다.
+// 대화 목록이나 작품 소개 페이지에서 알게 된 "대화방 → 작품" 짝을 저장한다.
+async function linkRooms(pairs = []) {
+  const valid = pairs.filter((p) => UUID.test(p.roomId) && UUID.test(p.plotId));
+  const merged = await store.update((s) => {
+    const touched = [];
+    for (const { roomId, plotId } of valid) {
+      if (s.rooms[roomId] === plotId) continue;
+      s.rooms[roomId] = plotId;
+      if (mergeRoomInto(s, roomId, plotId)) touched.push(plotId);
+    }
+    return touched;
+  });
+  // 시간이 옮겨 간 작품만 정보를 받는다. 목록에 있는 작품을 전부 받지는 않는다.
+  for (const plotId of merged) await ensurePlot(plotId).catch(() => {});
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// 작품을 찾기 전에 쌓인 시간을 작품 쪽으로 옮긴다. 옮긴 게 있으면 true.
 function mergeRoomInto(s, roomId, plotId) {
   const pending = s.plays[`room:${roomId}`];
-  if (!pending) return;
+  if (!pending) return false;
   const play = (s.plays[plotId] ??= { seconds: 0, firstAt: pending.firstAt, lastAt: pending.lastAt });
   play.seconds += pending.seconds;
   play.firstAt = Math.min(play.firstAt, pending.firstAt);
   play.lastAt = Math.max(play.lastAt, pending.lastAt);
+  play.roomId ??= roomId;
   delete s.plays[`room:${roomId}`];
+  return true;
 }
 
 // 말 걸기를 받고 24시간 안에 제타에 돌아왔는지 기록한다.

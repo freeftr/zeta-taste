@@ -174,8 +174,9 @@ function renderNudge(state) {
   const metrics = computeMetrics(state.nudges, state.recClicks, state.plays, now);
   const updateSetting = (patch) => send('update-settings', { settings: patch });
 
+  // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 설정한 일수 넘게 안 들어간 작품
   const paused = Object.entries(store.resolvedPlays(state))
-    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS)
+    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= settings.idleDays)
     .sort(([, a], [, b]) => a.lastAt - b.lastAt)
     .slice(0, 5);
 
