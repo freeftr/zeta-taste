@@ -6,7 +6,7 @@ import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } fro
 import { computeTaste } from './taste.js';
 import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
 import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
-import { matchesGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
+import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
@@ -33,7 +33,6 @@ const handlers = {
   'get-recommendations': (msg) => getRecommendations(msg.force),
   'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
-  'update-settings': (msg) => store.update((s) => Object.assign(s.settings, msg.settings)),
   reset: () => store.reset(),
 };
 
@@ -73,7 +72,12 @@ async function recordTick({ seconds, roomId, activeAt }, sender) {
     play.roomId = roomId;
     return resolved;
   });
-  if (plotId) await ensurePlot(plotId);
+  if (plotId) await prepare(plotId);
+}
+
+// 시간이 쌓인 작품은 작품 정보와 말투 문구, 성별을 미리 받아 둔다. 성별은 말을 걸 캐릭터를 정하는 데 쓴다.
+async function prepare(plotId) {
+  await ensureVoice(await ensurePlot(plotId));
 }
 
 // 대화 목록이나 작품 소개 페이지에서 알게 된 "대화방 → 작품" 짝을 저장한다.
@@ -89,7 +93,7 @@ async function linkRooms(pairs = []) {
     return touched;
   });
   // 시간이 옮겨 간 작품만 정보를 받는다. 목록에 있는 작품을 전부 받지는 않는다.
-  for (const plotId of merged) await ensurePlot(plotId).catch(() => {});
+  for (const plotId of merged) await prepare(plotId).catch(() => {});
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -142,9 +146,15 @@ async function clientId() {
 
 // 문구 서버에서 캐릭터 말투 문구와 성별을 받아 작품 정보에 붙인다.
 // 서버가 없거나 실패하면 그대로 두고, 말 걸기는 템플릿 문구로 나간다.
+// 서버가 실패한 작품은 한동안 다시 묻지 않는다. 시간이 15초마다 쌓일 때마다 서버를 부르지 않게 한다.
+const VOICE_RETRY_MS = 60 * 60 * 1000;
+const voiceTriedAt = new Map();
+
 async function ensureVoice(plot) {
   if (!VOICE_SERVER_URL) return plot;
   if (plot.voice && Date.now() - plot.voice.fetchedAt < VOICE_CACHE_MS) return plot;
+  if (Date.now() - (voiceTriedAt.get(plot.id) ?? 0) < VOICE_RETRY_MS) return plot;
+  voiceTriedAt.set(plot.id, Date.now());
 
   let voice;
   try {
@@ -236,23 +246,22 @@ async function checkNudge({ preview = false } = {}) {
   const state = await store.load();
   const now = Date.now();
   if (!preview) {
-    if (!state.settings.nudgeEnabled) return null;
     if (now - state.lastSeenAt < ACTIVE_NOW_MS) return null;
   }
 
-  // 보고 싶은 성별이 아닌 캐릭터는 빼고 다시 고른다. 성별은 문구 서버가 알려 준다.
+  // 내가 오래 머문 캐릭터들과 성별이 다른 캐릭터는 빼고 다시 고른다. 성별은 문구 서버가 알려 준다.
+  const gender = preferredGender(store.resolvedPlays(state), state.plots);
   const exclude = new Set();
   let plotId = null;
   let plot = null;
   for (let tries = 0; tries < 5; tries++) {
     plotId = pickNudge(store.resolvedPlays(state), state.nudges, now, {
-      idleDays: state.settings.idleDays,
       ignoreCooldown: preview,
       exclude,
     });
     if (!plotId) return null;
     plot = await ensureVoice(await ensurePlot(plotId));
-    if (matchesGender(plot, state.settings.characterGender)) break;
+    if (matchesGender(plot, gender)) break;
     exclude.add(plotId);
     plotId = null;
   }
@@ -264,10 +273,10 @@ async function checkNudge({ preview = false } = {}) {
   });
 
   const days = daysSince(state.plays[plotId].lastAt, sentAt);
-  const text = nudgeMessage(plot, days, sentAt, { discreet: state.settings.discreet });
+  const text = nudgeMessage(plot, days, sentAt);
   await chrome.notifications.create(`nudge:${plotId}:${sentAt}`, {
     type: 'basic',
-    iconUrl: text.showCharacter ? await notificationIcon(plot.imageUrl) : chrome.runtime.getURL('icons/icon128.png'),
+    iconUrl: await notificationIcon(plot.imageUrl),
     title: text.title,
     message: text.message,
     contextMessage: text.context,

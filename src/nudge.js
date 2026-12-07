@@ -8,6 +8,8 @@ export const MIN_PLAY_SECONDS = 60;
 export const SAME_PLOT_COOLDOWN = 7 * DAY;
 // 알림은 하루 한 번까지만 보낸다.
 export const GLOBAL_COOLDOWN = DAY;
+// 이만큼 손을 놓은 작품이 말을 건다. 사용자가 바꾸지 않는다.
+export const IDLE_DAYS = 3;
 
 /**
  * @param plays  { [plotId]: { seconds, lastAt } }
@@ -17,7 +19,7 @@ export const GLOBAL_COOLDOWN = DAY;
  * @param exclude 이번에 고르지 않을 작품 (예: 보고 싶은 성별이 아닌 캐릭터)
  * @returns plotId 또는 null
  */
-export function pickNudge(plays, nudges, now, { idleDays = 3, ignoreCooldown = false, exclude = new Set() } = {}) {
+export function pickNudge(plays, nudges, now, { idleDays = IDLE_DAYS, ignoreCooldown = false, exclude = new Set() } = {}) {
   const real = nudges.filter((n) => !n.preview);
   if (!ignoreCooldown && real.some((n) => now - n.sentAt < GLOBAL_COOLDOWN)) return null;
 
@@ -51,18 +53,14 @@ export function speechLevel(line) {
 /**
  * 알림 문구를 만든다. 캐릭터 이름을 제목으로, 다시 부르는 말을 본문으로 쓴다.
  * @param seed 같은 문구만 반복되지 않게 고르는 값 (보내는 시각)
- * @param discreet 다른 사람이 화면을 볼 수 있을 때. 캐릭터를 드러내지 않는다.
  */
-export function nudgeMessage(plot, days, seed, { discreet = false } = {}) {
-  if (discreet) {
-    return { title: '제타 취향 노트', message: '이어서 할 이야기가 있어요.', context: '', showCharacter: false };
-  }
+export function nudgeMessage(plot, days, seed) {
   // 서버가 캐릭터 말투로 만든 문구가 있으면 그걸 쓰고, 없으면 템플릿을 쓴다.
   const source = plot.voice?.lines?.length ? plot.voice.lines : CALL_LINES[plot.voice?.speech ?? speechLevel(plot.line)];
   const usable = source.filter((l) => days >= 1 || !l.includes('{days}'));
   const lines = usable.length ? usable : CALL_LINES[speechLevel(plot.line)].filter((l) => !l.includes('{days}'));
   const call = lines[Math.abs(seed) % lines.length].replaceAll('{days}', String(days));
-  return { title: plot.characterName, message: call, context: plot.name, showCharacter: true };
+  return { title: plot.characterName, message: call, context: plot.name };
 }
 
 export function daysSince(ts, now) {

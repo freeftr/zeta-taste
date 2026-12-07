@@ -43,6 +43,28 @@ export function voiceRequest(clientId, plot) {
   };
 }
 
+// 알려진 성별 중 한쪽이 머문 시간의 이만큼을 넘으면 그 성별 캐릭터만 말을 건다.
+export const GENDER_SHARE = 0.7;
+
+/**
+ * 내가 오래 머문 캐릭터들의 성별로 말을 걸 캐릭터 성별을 정한다. 사용자가 고르지 않는다.
+ * @param plays { [plotId]: { seconds } }
+ * @param plots { [plotId]: { voice: { gender } } }
+ * @returns 'male' | 'female' | 'any'
+ */
+export function preferredGender(plays, plots) {
+  const time = { male: 0, female: 0 };
+  for (const [plotId, play] of Object.entries(plays)) {
+    const gender = plots[plotId]?.voice?.gender;
+    if (gender === 'male' || gender === 'female') time[gender] += play.seconds;
+  }
+  const total = time.male + time.female;
+  if (!total) return 'any';
+  if (time.male / total >= GENDER_SHARE) return 'male';
+  if (time.female / total >= GENDER_SHARE) return 'female';
+  return 'any';
+}
+
 // 서버가 성별을 알려 준 작품만 거른다. 모르는 작품은 남긴다.
 export function matchesGender(plot, preference) {
   if (!preference || preference === 'any') return true;

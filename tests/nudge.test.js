@@ -47,16 +47,9 @@ test('대사 말끝으로 존댓말 캐릭터를 알아본다', () => {
   assert.equal(speechLevel('동맹의 조건이 바뀌었다, 이 아이를 내게 넘겨라.'), 'casual');
 });
 
-test('존댓말 캐릭터는 존댓말로 부르고, 캐릭터 숨기기를 켜면 이름과 사진을 뺀다', () => {
+test('존댓말 캐릭터는 존댓말로 부르고, 작품 이름을 아래에 둔다', () => {
   const plot = { characterName: '서휘', name: '妬戀', line: '중전은 정말 제가 없어도 괜찮으신겁니까.' };
-  const text = nudgeMessage(plot, 3, 1);
-  assert.equal(text.title, '서휘');
-  assert.equal(text.message, '3일째 기다리고 있어요.');
-  assert.equal(text.context, '妬戀');
-  assert.equal(text.showCharacter, true);
-  const discreet = nudgeMessage(plot, 3, 1, { discreet: true });
-  assert.equal(discreet.showCharacter, false);
-  assert.ok(!JSON.stringify(discreet).includes('서휘'));
+  assert.deepEqual(nudgeMessage(plot, 3, 1), { title: '서휘', message: '3일째 기다리고 있어요.', context: '妬戀' });
 });
 
 test('쉰 날이 0일이면 일수가 들어간 문구는 쓰지 않는다', () => {

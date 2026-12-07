@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { characterTexts, introExcerpt, matchesGender, voiceRequest } from '../src/voice.js';
+import { characterTexts, introExcerpt, matchesGender, preferredGender, voiceRequest } from '../src/voice.js';
 import { nudgeMessage } from '../src/nudge.js';
 
 test('첫 장면에서 따옴표 안 대사를 먼저 모은다', () => {
@@ -43,4 +43,12 @@ test('서버 문구가 있으면 그걸 쓰고 쉰 일수를 채운다', () => {
   assert.equal(nudgeMessage(plot, 4, 0).message, '4일째네. 바빴어?');
   // 0일이면 일수 문구를 못 쓰니 템플릿으로 돌아간다.
   assert.ok(!nudgeMessage(plot, 0, 0).message.includes('{days}'));
+});
+
+test('오래 머문 캐릭터의 성별이 한쪽으로 70% 넘게 쏠리면 그 성별로 정한다', () => {
+  const plots = { a: { voice: { gender: 'male' } }, b: { voice: { gender: 'female' } }, c: { voice: { gender: 'unknown' } }, d: {} };
+  assert.equal(preferredGender({ a: { seconds: 800 }, b: { seconds: 200 } }, plots), 'male');
+  assert.equal(preferredGender({ a: { seconds: 600 }, b: { seconds: 400 } }, plots), 'any');
+  assert.equal(preferredGender({ b: { seconds: 100 }, c: { seconds: 9000 }, d: { seconds: 9000 } }, plots), 'female');
+  assert.equal(preferredGender({ c: { seconds: 100 } }, plots), 'any');
 });

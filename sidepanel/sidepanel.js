@@ -3,7 +3,8 @@
 import * as store from '../src/store.js';
 import { computeTaste, describeType } from '../src/taste.js';
 import { computeMetrics } from '../src/metrics.js';
-import { daysSince, MIN_PLAY_SECONDS } from '../src/nudge.js';
+import { daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
+import { preferredGender } from '../src/voice.js';
 
 const view = document.getElementById('view');
 let currentTab = 'ranking';
@@ -169,14 +170,14 @@ async function renderRecommend(state, { force = false } = {}) {
 // ── 탭: 말 걸기 ──────────────────────────────────────
 
 function renderNudge(state) {
-  const { settings } = state;
   const now = Date.now();
+  const plays = store.resolvedPlays(state);
   const metrics = computeMetrics(state.nudges, state.recClicks, state.plays, now);
-  const updateSetting = (patch) => send('update-settings', { settings: patch });
+  const gender = preferredGender(plays, state.plots);
 
-  // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 설정한 일수 넘게 안 들어간 작품
-  const paused = Object.entries(store.resolvedPlays(state))
-    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= settings.idleDays)
+  // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 정해진 일수 넘게 안 들어간 작품
+  const paused = Object.entries(plays)
+    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= IDLE_DAYS)
     .sort(([, a], [, b]) => a.lastAt - b.lastAt)
     .slice(0, 5);
 
@@ -196,7 +197,10 @@ function renderNudge(state) {
 
   return [
     el('h2', {}, '하다가 멈춘 작품'),
-    el('p', { className: 'muted' }, `${settings.idleDays}일 넘게 안 들어간 작품의 캐릭터가 하루 한 번까지 먼저 말을 걸어요.`),
+    el('p', { className: 'muted' }, `${IDLE_DAYS}일 넘게 안 들어간 작품의 캐릭터가 하루 한 번까지 먼저 말을 걸어요.`),
+    gender !== 'any'
+      ? el('p', { className: 'muted' }, `오래 머문 캐릭터가 대부분 ${gender === 'male' ? '남자' : '여자'}라서 ${gender === 'male' ? '남자' : '여자'} 캐릭터가 말을 걸어요.`)
+      : null,
     paused.length
       ? el(
           'ul',
@@ -216,44 +220,6 @@ function renderNudge(state) {
       'div',
       { className: 'actions' },
       el('button', { className: 'button primary', onclick: () => send('nudge-preview') }, '지금 말 걸기 미리보기'),
-    ),
-
-    el('h2', {}, '설정'),
-    el(
-      'label',
-      { className: 'setting' },
-      el('span', {}, '말 걸기 받기'),
-      el('input', { type: 'checkbox', checked: settings.nudgeEnabled, onchange: (e) => updateSetting({ nudgeEnabled: e.target.checked }) }),
-    ),
-    el(
-      'label',
-      { className: 'setting' },
-      el('span', {}, '며칠 쉬면 말을 걸까요'),
-      el(
-        'select',
-        { onchange: (e) => updateSetting({ idleDays: Number(e.target.value) }) },
-        [1, 3, 5, 7].map((d) => el('option', { value: String(d), selected: d === settings.idleDays }, `${d}일`)),
-      ),
-    ),
-    el(
-      'label',
-      { className: 'setting' },
-      el('span', {}, '말을 걸 캐릭터', el('div', { className: 'muted' }, '성별을 알 수 없는 캐릭터는 그대로 둬요')),
-      el(
-        'select',
-        { onchange: (e) => updateSetting({ characterGender: e.target.value }) },
-        [
-          ['any', '상관없음'],
-          ['male', '남자'],
-          ['female', '여자'],
-        ].map(([value, label]) => el('option', { value, selected: value === settings.characterGender }, label)),
-      ),
-    ),
-    el(
-      'label',
-      { className: 'setting' },
-      el('span', {}, '알림에 캐릭터 숨기기', el('div', { className: 'muted' }, '다른 사람이 화면을 볼 수 있을 때')),
-      el('input', { type: 'checkbox', checked: settings.discreet, onchange: (e) => updateSetting({ discreet: e.target.checked }) }),
     ),
 
     el('h2', {}, '리텐션 지표'),

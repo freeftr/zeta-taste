@@ -3,17 +3,8 @@
 
 const KEY = 'state';
 
-export const DEFAULT_SETTINGS = {
-  nudgeEnabled: true,
-  idleDays: 3,
-  discreet: false,
-  // 말 걸기를 보낼 캐릭터 성별: any, male, female
-  characterGender: 'any',
-};
-
 function emptyState() {
   return {
-    settings: { ...DEFAULT_SETTINGS },
     // plotId 또는 아직 작품을 못 찾은 대화방은 `room:{roomId}` → { seconds, firstAt, lastAt, roomId }
     plays: {},
     // roomId → plotId
@@ -34,7 +25,6 @@ function emptyState() {
 export async function load() {
   const { [KEY]: saved } = await chrome.storage.local.get(KEY);
   const state = { ...emptyState(), ...saved };
-  state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
   return state;
 }
 
