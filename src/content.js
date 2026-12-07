@@ -17,13 +17,24 @@
     addEventListener(type, markActive, { passive: true, capture: true });
   }
 
-  // 확장을 새로 고치면 옛 스크립트의 연결이 끊긴다. 페이지를 새로 고치면 다시 붙는다.
-  const send = (message) => chrome.runtime.sendMessage(message).catch(() => {});
+  // 확장을 새로 고치거나 지우면 이미 열려 있던 탭의 옛 스크립트는 확장과 연결이 끊긴다.
+  // 이때 sendMessage 는 비동기 오류가 아니라 즉시 예외를 던지므로 try 로 잡고, 반복 작업을 모두 멈춘다.
+  // 페이지를 새로 고치면 새 스크립트가 다시 붙는다.
+  const timers = [];
+  const every = (fn, ms) => timers.push(setInterval(fn, ms));
+  function send(message) {
+    try {
+      if (!chrome.runtime?.id) throw new Error('extension context invalidated');
+      chrome.runtime.sendMessage(message).catch(() => {});
+    } catch {
+      timers.forEach(clearInterval);
+    }
+  }
 
   // ── 대화 iframe ─────────────────────────────────────
 
   if (location.hostname === 'frame.pingpong.ai') {
-    setInterval(() => {
+    every(() => {
       if (Date.now() - lastActivityAt < TICK_SECONDS * 1000) send({ type: 'frame-activity' });
     }, 10_000);
     return;
@@ -66,14 +77,14 @@
     lastPath = path;
   }
 
-  setInterval(() => {
+  every(() => {
     watchNavigation();
     reportRoomLinks();
   }, 1000);
 
   // 탭이 보이고 창에 초점이 있을 때만 알린다. 자리를 비웠는지는 iframe 활동과 합쳐 서비스 워커가 판단한다.
   // document.hasFocus() 는 초점이 iframe 안에 있어도 참이다.
-  setInterval(() => {
+  every(() => {
     if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
     send({
       type: 'tick',
