@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { isWatching } from './activity.js';
 import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags } from './zeta-api.js';
 import { computeTaste } from './taste.js';
-import { buildQueries, fetchSize, QUERY_TAGS, rankCandidates, TARGET_CANDIDATES } from './recommend.js';
+import { buildQueries, fetchSize, pickVariety, QUERY_TAGS, rankCandidates, SHOW_COUNT, TARGET_CANDIDATES } from './recommend.js';
 import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
 import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
@@ -203,8 +203,16 @@ async function getRecommendations(force = false) {
   const topTags = taste.slice(0, QUERY_TAGS).map((t) => t.tag);
   const tasteKey = topTags.join(',');
   const cached = state.recommendations;
-  if (!force && cached?.tasteKey === tasteKey && Date.now() - cached.at < RECOMMEND_CACHE_MS) {
-    return cached;
+  const fresh = cached?.pool && cached.tasteKey === tasteKey && Date.now() - cached.at < RECOMMEND_CACHE_MS;
+  if (fresh && !force) return cached;
+  // "다시 찾기"는 검색을 다시 하지 않고, 모아 둔 후보에서 아직 안 보여 준 작품을 섞어 고른다.
+  if (fresh && force) {
+    const { items, shown } = pickVariety(cached.pool, cached.shown ?? []);
+    const next = { ...cached, items, shown };
+    await store.update((s) => {
+      s.recommendations = next;
+    });
+    return next;
   }
 
   const played = new Set(Object.keys(plays));
@@ -223,8 +231,10 @@ async function getRecommendations(force = false) {
     searches.push({ tags, count, fetched: plots.length });
   }
 
-  const items = rankCandidates([...pool.values()], taste, [...played]);
-  const recommendations = { at: Date.now(), tasteKey, searches, items };
+  // 점수순 후보를 묶음으로 보관하고, 처음에는 상위 작품을 보여 준다.
+  const ranked = rankCandidates([...pool.values()], taste, [...played], TARGET_CANDIDATES);
+  const items = ranked.slice(0, SHOW_COUNT);
+  const recommendations = { at: Date.now(), tasteKey, searches, pool: ranked, items, shown: items.map((p) => p.id) };
   await store.update((s) => {
     s.recommendations = recommendations;
   });

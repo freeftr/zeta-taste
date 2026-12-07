@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueries, fetchSize, rankCandidates } from '../src/recommend.js';
+import { buildQueries, fetchSize, pickVariety, rankCandidates } from '../src/recommend.js';
 
 const taste = [
   { tag: '인외', share: 0.6 },
@@ -54,4 +54,27 @@ test('작은 조합은 끝까지 받고 큰 조합은 앞쪽만 받는다', () =
   assert.equal(fetchSize(0), 0);
   assert.equal(fetchSize(160), 160);
   assert.equal(fetchSize(37_048), 100);
+});
+
+const pool = Array.from({ length: 25 }, (_, i) => ({ id: `p${i}`, score: 25 - i }));
+
+test('다시 찾기는 아직 안 보여 준 작품에서 고른다', () => {
+  const first = pool.slice(0, 10).map((p) => p.id);
+  const { items, shown } = pickVariety(pool, first, 10, () => 0.5);
+  assert.equal(items.length, 10);
+  assert.ok(items.every((p) => !first.includes(p.id)));
+  assert.equal(shown.length, 20);
+});
+
+test('남은 후보가 모자라면 처음부터 다시 돈다', () => {
+  const almostAll = pool.slice(0, 20).map((p) => p.id);
+  const { items, shown } = pickVariety(pool, almostAll, 10, () => 0.1);
+  assert.equal(items.length, 10);
+  assert.equal(shown.length, 10);
+});
+
+test('고른 작품은 점수순으로 보여 준다', () => {
+  const { items } = pickVariety(pool, [], 5, () => 0.9);
+  const scores = items.map((p) => p.score);
+  assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
 });

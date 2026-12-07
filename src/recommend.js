@@ -6,8 +6,10 @@ export const QUERY_TAGS = 4;
 export const FULL_FETCH_LIMIT = 200;
 // 그보다 많으면 제타가 앞에 둔 작품만 받는다.
 export const PARTIAL_FETCH = 100;
-// 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다.
-export const TARGET_CANDIDATES = 30;
+// 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다. "다시 찾기"로 섞어 보여 줄 후보 묶음이기도 하다.
+export const TARGET_CANDIDATES = 40;
+// 한 번에 보여 주는 추천 수
+export const SHOW_COUNT = 10;
 
 function combinations(items, size) {
   if (size === 0) return [[]];
@@ -71,4 +73,33 @@ export function rankCandidates(candidates, taste, playedIds, limit = 10) {
   }
 
   return ranked.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/**
+ * "다시 찾기"를 누를 때 보여 줄 작품을 고른다.
+ * 아직 안 보여 준 후보 중에서 점수가 높을수록 잘 뽑히게 무작위로 고른다.
+ * 남은 후보가 모자라면 보여 준 기록을 비우고 처음부터 다시 돈다.
+ * @param pool    rankCandidates 결과 (score 포함)
+ * @param shown   지금까지 보여 준 작품 ID
+ * @param rand    0 이상 1 미만을 돌려주는 함수. 테스트에서 고정값을 넣는다.
+ * @returns { items, shown }
+ */
+export function pickVariety(pool, shown, count = SHOW_COUNT, rand = Math.random) {
+  let seen = new Set(shown);
+  let left = pool.filter((p) => !seen.has(p.id));
+  if (left.length < count) {
+    seen = new Set();
+    left = [...pool];
+  }
+  const picked = [];
+  while (picked.length < count && left.length) {
+    const total = left.reduce((sum, p) => sum + p.score, 0);
+    let r = rand() * total;
+    let i = 0;
+    while (i < left.length - 1 && r >= left[i].score) r -= left[i++].score;
+    picked.push(left[i]);
+    left.splice(i, 1);
+  }
+  picked.sort((a, b) => b.score - a.score);
+  return { items: picked, shown: [...seen, ...picked.map((p) => p.id)] };
 }

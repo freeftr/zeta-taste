@@ -3,7 +3,6 @@
 import * as store from '../src/store.js';
 import { computeTaste, describeType } from '../src/taste.js';
 import { daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
-import { preferredGender } from '../src/voice.js';
 
 const view = document.getElementById('view');
 let currentTab = 'ranking';
@@ -41,7 +40,8 @@ function formatAgo(ts) {
 
 const empty = (text) => el('p', { className: 'empty' }, text);
 
-function plotCard(plot, { leading, trailing, onclick } = {}) {
+// byPlot 이 참이면 작품 이름을 제목으로, 캐릭터 이름을 아래 줄로 둔다(작품 추천용).
+function plotCard(plot, { leading, trailing, onclick, byPlot = false } = {}) {
   const tag = onclick ? 'button' : 'div';
   return el(
     tag,
@@ -51,8 +51,8 @@ function plotCard(plot, { leading, trailing, onclick } = {}) {
     el(
       'div',
       { className: 'body' },
-      el('div', { className: 'title' }, plot.characterName ?? '불러오는 중'),
-      el('div', { className: 'muted' }, plot.name ?? ''),
+      el('div', { className: 'title' }, (byPlot ? plot.name : plot.characterName) ?? '불러오는 중'),
+      el('div', { className: 'muted' }, (byPlot ? plot.characterName : plot.name) ?? ''),
     ),
     trailing,
   );
@@ -126,15 +126,15 @@ function renderTaste(state) {
 // ── 탭: 추천 ─────────────────────────────────────────
 
 async function renderRecommend(state, { force = false } = {}) {
-  view.replaceChildren(empty('취향에 맞는 캐릭터를 찾는 중이에요...'));
+  view.replaceChildren(empty('취향에 맞는 작품을 찾는 중이에요...'));
   const res = await send('get-recommendations', { force });
   if (!res?.ok) return empty(`추천을 불러오지 못했어요. ${res?.error ?? ''}`);
 
   const { items, searches } = res.result;
-  if (!searches) return empty('대화 기록이 쌓이면 취향에 맞는 캐릭터를 추천해 드려요.');
+  if (!searches) return empty('대화 기록이 쌓이면 취향에 맞는 작품을 추천해 드려요.');
 
   return [
-    el('h2', {}, '이런 캐릭터는 어때요?'),
+    el('h2', {}, '이런 작품은 어때요?'),
     items.length
       ? el(
           'ul',
@@ -146,12 +146,13 @@ async function renderRecommend(state, { force = false } = {}) {
               plotCard(plot, {
                 onclick: () => send('open-recommendation', { plotId: plot.id }),
                 trailing: null,
+                byPlot: true,
               }),
               el('div', { className: 'chips' }, plot.matched.slice(0, 4).map((t) => el('span', { className: 'chip' }, `#${t}`))),
             ),
           ),
         )
-      : empty('취향에 맞는 캐릭터를 찾지 못했어요.'),
+      : empty('취향에 맞는 작품을 찾지 못했어요.'),
     el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render({ force: true }) }, '다시 찾기')),
   ];
 }
@@ -175,7 +176,6 @@ async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
   const now = Date.now();
   const plays = store.resolvedPlays(state);
-  const gender = preferredGender(plays, state.plots);
 
   // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 정해진 일수 넘게 안 들어간 작품
   const paused = Object.entries(plays)
@@ -211,9 +211,6 @@ async function renderNudge(state) {
     ),
 
     el('h2', {}, '아직 기다리고 있어요!'),
-    gender !== 'any'
-      ? el('p', { className: 'muted' }, `오래 머문 캐릭터가 대부분 ${gender === 'male' ? '남자' : '여자'}라서 ${gender === 'male' ? '남자' : '여자'} 캐릭터가 말을 걸어요.`)
-      : null,
     paused.length
       ? el(
           'ul',
