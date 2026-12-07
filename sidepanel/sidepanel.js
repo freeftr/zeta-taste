@@ -211,7 +211,6 @@ async function renderNudge(state) {
     ),
 
     el('h2', {}, '아직 기다리고 있어요!'),
-    el('p', { className: 'muted' }, `${IDLE_DAYS}일 넘게 안 들어간 작품의 캐릭터가 하루 한 번까지 먼저 말을 걸어요.`),
     gender !== 'any'
       ? el('p', { className: 'muted' }, `오래 머문 캐릭터가 대부분 ${gender === 'male' ? '남자' : '여자'}라서 ${gender === 'male' ? '남자' : '여자'} 캐릭터가 말을 걸어요.`)
       : null,
