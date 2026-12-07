@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>제타 취향 노트</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <h1>취향 노트</h1>
+      <p class="sub">제타에서 실제로 머문 시간으로 계산해요</p>
+    </header>
+
+    <nav role="tablist">
+      <button role="tab" data-tab="ranking" aria-selected="true">순위</button>
+      <button role="tab" data-tab="taste">취향</button>
+      <button role="tab" data-tab="recommend">추천</button>
+      <button role="tab" data-tab="nudge">말 걸기</button>
+    </nav>
+
+    <main id="view"></main>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
