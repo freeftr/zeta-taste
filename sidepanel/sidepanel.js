@@ -275,6 +275,7 @@ async function render(options) {
 for (const button of document.querySelectorAll('[role="tab"]')) {
   button.addEventListener('click', () => {
     currentTab = button.dataset.tab;
+    window.scrollTo(0, 0);
     for (const b of document.querySelectorAll('[role="tab"]')) {
       b.setAttribute('aria-selected', String(b === button));
     }

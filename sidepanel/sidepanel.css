@@ -1,12 +1,17 @@
+/* 제타 웹의 실제 계산된 스타일에서 뽑은 값 (2026-12-08, zeta-ai.io 홈과 작품 소개 화면) */
 :root {
-  --bg: #121216;
-  --panel: #1c1c22;
-  --line: #2c2c35;
-  --text: #f2f2f5;
-  --muted: #9a9aa6;
-  --accent: #ff5c8a;
-  --accent-soft: rgba(255, 92, 138, 0.16);
+  --bg: #151516;
+  --surface: #212122;
+  --badge: rgba(62, 62, 66, 0.84);
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.7);
+  --muted: rgba(255, 255, 255, 0.5);
+  --primary: #6728ff;
+  --success: #00d294;
+  --danger: #ff6568;
   --radius: 12px;
+  --radius-sm: 6px;
   color-scheme: dark;
 }
 
@@ -18,21 +23,25 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', sans-serif;
+  font: 14px/1.4 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 header {
-  padding: 18px 16px 8px;
+  padding: 16px 16px 4px;
 }
 
 h1 {
   margin: 0;
   font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
 }
 
 h2 {
-  margin: 20px 0 8px;
-  font-size: 15px;
+  margin: 24px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .sub,
@@ -40,38 +49,40 @@ h2 {
   margin: 2px 0 0;
   color: var(--muted);
   font-size: 12px;
+  line-height: 16px;
 }
 
+/* 제타 홈의 "추천 / 스토리챗 / 비주얼 노벨" 알약 탭 */
 nav {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
-  gap: 4px;
-  padding: 8px 16px;
+  gap: 6px;
+  padding: 10px 16px;
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
 }
 
 nav button {
-  flex: 1;
-  padding: 8px 0;
+  padding: 4px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9999px;
   background: transparent;
   color: var(--muted);
   font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
   cursor: pointer;
 }
 
 nav button[aria-selected='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--primary);
+  color: var(--text);
 }
 
 main {
-  padding: 8px 16px 32px;
+  padding: 4px 16px 32px;
 }
 
 .empty {
@@ -89,15 +100,16 @@ main {
   list-style: none;
 }
 
+/* 제타 작품 카드: 테두리 없는 #212122 면, 모서리 12px */
 .card {
   display: flex;
   gap: 12px;
   align-items: center;
   width: 100%;
   padding: 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -108,7 +120,7 @@ button.card {
 }
 
 button.card:hover {
-  border-color: var(--accent);
+  background: #2a2a2b;
 }
 
 .card img {
@@ -117,7 +129,7 @@ button.card:hover {
   height: 52px;
   border-radius: 10px;
   object-fit: cover;
-  background: var(--line);
+  background: var(--badge);
 }
 
 .card .body {
@@ -127,7 +139,9 @@ button.card:hover {
 
 .card .title {
   overflow: hidden;
+  font-size: 15px;
   font-weight: 600;
+  line-height: 22px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -135,73 +149,86 @@ button.card:hover {
 .rank {
   flex: none;
   width: 20px;
-  color: var(--accent);
+  color: var(--primary);
+  font-size: 16px;
   font-weight: 700;
   text-align: center;
 }
 
+/* 제타 카드 위 대화 수 배지와 같은 모양 */
 .time {
   flex: none;
-  color: var(--text);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--badge);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
+.time .muted {
+  margin: 0;
+}
+
+/* 제타 해시태그는 배경 없이 흐린 글자로 나열한다 */
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 2px 6px;
+  margin: 6px 4px 0;
 }
 
 .chip {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--muted);
   font-size: 12px;
+  line-height: 16px;
 }
 
 .type {
   margin-top: 12px;
-  padding: 20px 16px;
+  padding: 24px 16px;
   border-radius: var(--radius);
-  background: linear-gradient(135deg, rgba(255, 92, 138, 0.25), rgba(120, 90, 255, 0.2));
+  background: linear-gradient(135deg, rgba(103, 40, 255, 0.55), rgba(103, 40, 255, 0.12)), var(--surface);
   text-align: center;
 }
 
 .type .label {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 12px;
 }
 
 .type .name {
-  margin: 4px 0;
+  margin: 6px 0;
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .bar {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .bar .row {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .bar .track {
-  height: 8px;
-  margin-top: 4px;
-  border-radius: 999px;
-  background: var(--line);
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 9999px;
+  background: var(--surface);
   overflow: hidden;
 }
 
 .bar .fill {
   height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
+  border-radius: 9999px;
+  background: var(--primary);
 }
 
 .stats {
@@ -212,36 +239,40 @@ button.card:hover {
 
 .stat {
   padding: 12px;
-  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface);
 }
 
 .stat .value {
+  margin-top: 2px;
   font-size: 20px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
+/* 제타 "대화 시작하기" 버튼: 보라, 높이 48px, 모서리 6px */
 .button {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--badge);
   color: var(--text);
   font: inherit;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
+  width: 100%;
+  height: 48px;
+  background: var(--primary);
+  font-size: 16px;
 }
 
 .button.danger {
-  color: #ff7a7a;
+  color: var(--danger);
 }
 
 .actions {
@@ -252,19 +283,20 @@ button.card:hover {
 
 .notice {
   padding: 12px 14px;
-  border: 1px solid var(--line);
+  border-left: 3px solid var(--primary);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface);
 }
 
 .notice.ok {
-  border-color: rgba(80, 200, 140, 0.5);
-}
-
-.notice.off {
-  border-color: var(--accent);
+  border-left-color: var(--success);
 }
 
 .notice .title {
+  font-size: 15px;
   font-weight: 600;
+}
+
+.notice .muted {
+  margin-top: 4px;
 }

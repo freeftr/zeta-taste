@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "제타 취향 노트",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "제타에서 실제로 머문 시간으로 내 캐릭터 취향을 알려 주고, 비슷한 작품을 추천하고, 하다가 멈춘 작품의 캐릭터가 먼저 말을 겁니다.",
   "permissions": ["storage", "alarms", "notifications", "sidePanel"],
   "host_permissions": [

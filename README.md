@@ -194,7 +194,7 @@
 | `server/src/handler.js` | 문구 서버. 입력 검사, 캐시, 하루 상한, Claude 호출 |
 | `server/src/voice.js` | 서버 프롬프트, 입력과 출력 검사 |
 | `server/infra/main.tf` | Lambda, 함수 URL, DynamoDB, 권한 |
-| `sidepanel/` | 사이드 패널 화면 |
+| `sidepanel/` | 사이드 패널 화면. 색, 모서리, 글꼴은 제타 웹의 실제 스타일에서 뽑은 값 |
 | `tests/` | 순수 함수 단위 테스트 |
 
 계산 로직(`taste`, `recommend`, `nudge`, `metrics`)은 크롬 API를 쓰지 않는 순수 함수로 분리했습니다. 크롬 없이 Node로 테스트할 수 있고, 규칙을 바꿀 때 한 파일만 보면 됩니다.
