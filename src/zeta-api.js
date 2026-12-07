@@ -24,6 +24,8 @@ export function normalizePlot(plot) {
     name: plot.name,
     characterName: plot.firstCharacterName ?? plot.characters?.[0]?.name ?? plot.name,
     imageUrl: plot.imageUrl,
+    // 상대역 캐릭터의 얼굴 사진. 작품 표지가 따로 있는 작품도 캐릭터 얼굴을 보여 주려고 쓴다. 상세 조회에만 있다.
+    characterImageUrl: plot.characters?.[0]?.imageUrl ?? null,
     tags: cleanTags(plot.hashtags, [creator.nickname, creator.username].filter(Boolean)),
     // 한 줄 소개. 말 걸기에서 캐릭터가 존댓말을 쓰는지 판단하는 데 쓴다.
     line: plot.shortDescription ?? '',

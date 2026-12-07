@@ -33,6 +33,7 @@ const handlers = {
   'get-recommendations': (msg) => getRecommendations(msg.force),
   'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
+  'ensure-plots': (msg) => Promise.all((msg.plotIds ?? []).map((id) => ensurePlot(id).catch(() => null))),
   reset: () => store.reset(),
 };
 
@@ -123,8 +124,9 @@ function markReturned(s, now) {
 async function ensurePlot(plotId) {
   const { plots } = await store.load();
   const cached = plots[plotId];
-  // 첫 장면(intro)이 없는 옛 캐시는 다시 받는다.
-  if (cached && cached.intro !== undefined && Date.now() - cached.fetchedAt < PLOT_CACHE_MS) return cached;
+  // 첫 장면이나 캐릭터 사진이 없는 옛 캐시는 다시 받는다.
+  const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined;
+  if (complete && Date.now() - cached.fetchedAt < PLOT_CACHE_MS) return cached;
   const fresh = await getPlot(plotId);
   const plot = await store.update((s) => {
     // 작품 정보를 새로 받아도 이미 만든 문구는 남긴다.
@@ -276,7 +278,7 @@ async function checkNudge({ preview = false } = {}) {
   const text = nudgeMessage(plot, days, sentAt);
   await chrome.notifications.create(`nudge:${plotId}:${sentAt}`, {
     type: 'basic',
-    iconUrl: await notificationIcon(plot.imageUrl),
+    iconUrl: await notificationIcon(plot.characterImageUrl || plot.imageUrl),
     title: text.title,
     message: text.message,
     contextMessage: text.context,

@@ -2,7 +2,6 @@
 
 import * as store from '../src/store.js';
 import { computeTaste, describeType } from '../src/taste.js';
-import { computeMetrics } from '../src/metrics.js';
 import { daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
 import { preferredGender } from '../src/voice.js';
 
@@ -48,7 +47,7 @@ function plotCard(plot, { leading, trailing, onclick } = {}) {
     tag,
     { className: 'card', onclick },
     leading,
-    el('img', { src: plot.imageUrl ?? '', alt: '', loading: 'lazy' }),
+    el('img', { src: plot.characterImageUrl || plot.imageUrl || '', alt: '', loading: 'lazy' }),
     el(
       'div',
       { className: 'body' },
@@ -176,7 +175,6 @@ async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
   const now = Date.now();
   const plays = store.resolvedPlays(state);
-  const metrics = computeMetrics(state.nudges, state.recClicks, state.plays, now);
   const gender = preferredGender(plays, state.plots);
 
   // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 정해진 일수 넘게 안 들어간 작품
@@ -184,6 +182,10 @@ async function renderNudge(state) {
     .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= IDLE_DAYS)
     .sort(([, a], [, b]) => a.lastAt - b.lastAt)
     .slice(0, 5);
+
+  // 캐릭터 사진이 없는 옛 기록은 서비스 워커에 다시 받게 한다. 받으면 저장소가 바뀌어 화면이 다시 그려진다.
+  const stale = paused.map(([id]) => id).filter((id) => state.plots[id]?.characterImageUrl === undefined);
+  if (stale.length) send('ensure-plots', { plotIds: stale });
 
   let resetArmed = false;
   const resetButton = el('button', {
@@ -208,7 +210,7 @@ async function renderNudge(state) {
       el('button', { className: 'button primary', onclick: () => send('nudge-preview') }, '알림 미리보기'),
     ),
 
-    el('h2', {}, '하다가 멈춘 작품'),
+    el('h2', {}, '아직 기다리고 있어요!'),
     el('p', { className: 'muted' }, `${IDLE_DAYS}일 넘게 안 들어간 작품의 캐릭터가 하루 한 번까지 먼저 말을 걸어요.`),
     gender !== 'any'
       ? el('p', { className: 'muted' }, `오래 머문 캐릭터가 대부분 ${gender === 'male' ? '남자' : '여자'}라서 ${gender === 'male' ? '남자' : '여자'} 캐릭터가 말을 걸어요.`)
@@ -222,36 +224,17 @@ async function renderNudge(state) {
               'li',
               {},
               plotCard(state.plots[plotId] ?? {}, {
-                trailing: el('div', { className: 'muted' }, formatAgo(play.lastAt)),
+                trailing: el('div', { className: 'time' }, `${daysSince(play.lastAt, now)}일째`),
               }),
             ),
           ),
         )
-      : empty('아직 멈춘 작품이 없어요.'),
+      : empty('기다리는 캐릭터가 아직 없어요.'),
 
-    el('h2', {}, '리텐션 지표'),
-    el('p', { className: 'muted' }, '미리보기는 빼고 셉니다. 기록은 이 브라우저에만 있어요.'),
-    el(
-      'div',
-      { className: 'stats' },
-      stat('보낸 말 걸기', `${metrics.nudgeSent}번`),
-      stat('알림 클릭률', formatRate(metrics.nudgeClickRate)),
-      stat('24시간 안 복귀율', formatRate(metrics.returnRate)),
-      stat('추천 전환율', formatRate(metrics.recConversionRate), `추천 클릭 ${metrics.recClicked}번 중 5분 넘게 대화`),
-    ),
     el('div', { className: 'actions' }, resetButton),
   ];
 }
 
-function stat(label, value, hint) {
-  return el(
-    'div',
-    { className: 'stat' },
-    el('div', { className: 'muted' }, label),
-    el('div', { className: 'value' }, value),
-    hint ? el('div', { className: 'muted' }, hint) : null,
-  );
-}
 
 // ── 그리기 ──────────────────────────────────────────
 
