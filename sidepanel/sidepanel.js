@@ -129,15 +129,15 @@ function renderTaste(state) {
 // ── 탭: 추천 ─────────────────────────────────────────
 
 async function renderRecommend(state, { force = false } = {}) {
-  view.replaceChildren(empty('취향에 맞는 작품을 찾는 중이에요...'));
+  view.replaceChildren(empty('취향에 맞는 캐릭터를 찾는 중이에요...'));
   const res = await send('get-recommendations', { force });
   if (!res?.ok) return empty(`추천을 불러오지 못했어요. ${res?.error ?? ''}`);
 
   const { items, searches } = res.result;
-  if (!searches) return empty('대화 기록이 쌓이면 비슷한 작품을 추천해 드려요.');
+  if (!searches) return empty('대화 기록이 쌓이면 취향에 맞는 캐릭터를 추천해 드려요.');
 
   return [
-    el('h2', {}, '이런 작품은 어때요?'),
+    el('h2', {}, '이런 캐릭터는 어때요?'),
     items.length
       ? el(
           'ul',
@@ -154,7 +154,7 @@ async function renderRecommend(state, { force = false } = {}) {
             ),
           ),
         )
-      : empty('겹치는 작품을 찾지 못했어요.'),
+      : empty('취향에 맞는 캐릭터를 찾지 못했어요.'),
     el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render({ force: true }) }, '다시 찾기')),
   ];
 }
