@@ -4,7 +4,7 @@
 terraform {
   required_version = ">= 1.6"
   required_providers {
-    aws     = { source = "hashicorp/aws", version = "~> 5.0" }
+    aws     = { source = "hashicorp/aws", version = "~> 6.0" }
     archive = { source = "hashicorp/archive", version = "~> 2.0" }
   }
 }
@@ -29,7 +29,7 @@ provider "aws" {
   profile = var.aws_profile
   region  = var.region
   default_tags {
-    tags = { project = "zeta-taste" }
+    tags = { Service = "zeta-taste", Repository = "freeftr/zeta-taste" }
   }
 }
 
@@ -133,6 +133,24 @@ resource "aws_lambda_function" "voice" {
 resource "aws_lambda_function_url" "voice" {
   function_name      = aws_lambda_function.voice.function_name
   authorization_type = "NONE"
+}
+
+# 공개 함수 URL 은 두 권한이 모두 있어야 열린다.
+# 두 번째 권한은 함수 URL 을 거친 호출에만 준다. 그래서 Lambda API 로 직접 부르는 길은 열리지 않는다.
+resource "aws_lambda_permission" "url" {
+  statement_id           = "public-function-url"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.voice.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "invoke_via_url" {
+  statement_id             = "invoke-via-function-url"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.voice.function_name
+  principal                = "*"
+  invoked_via_function_url = true
 }
 
 output "url" {

@@ -1,7 +1,7 @@
 // 말 걸기 문구 서버와 주고받을 내용을 만든다. 순수 함수.
 
-// 서버 주소. 비워 두면 서버를 부르지 않고 템플릿 문구만 쓴다.
-export const VOICE_SERVER_URL = '';
+// 서버 주소(server/infra 의 terraform output url). 비워 두면 서버를 부르지 않고 템플릿 문구만 쓴다.
+export const VOICE_SERVER_URL = 'https://ai25gilfiqbyypnr4xywcbj7z40xassu.lambda-url.ap-northeast-2.on.aws/';
 
 const INTRO_MAX = 600;
 
