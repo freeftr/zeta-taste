@@ -18,7 +18,7 @@ import {
   TARGET_CANDIDATES,
   tasteKeyOf,
 } from './recommend.js';
-import { daysSince, firstMeetMessage, IDLE_DAYS, nudgeMessage, pickNudge } from './nudge.js';
+import { calendarDaysSince, daysSince, IDLE_DAYS, nudgeMessage, pickNudge } from './nudge.js';
 import { cardSlots, emptyCards } from './card.js';
 import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
@@ -58,7 +58,9 @@ const handlers = {
   // 사이드 패널의 순위와 기다리는 캐릭터 카드를 누르면 하던 대화방으로 돌아간다.
   'open-play': (msg) => openPlay(msg.plotId),
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
-  'card-request': (msg) => cardFor({ force: msg.force }),
+  'dock-request': () => dockFor(),
+  'dock-recs': () => dockRecs(),
+  'dock-read': (msg) => markDockRead(msg.plotId),
   'card-action': (msg) => recordCardAction(msg),
   // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
   'ensure-plots': async (msg) => {
@@ -515,115 +517,64 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
   await chrome.tabs.create({ url: roomId ? roomUrl(roomId) : plotUrl(plotId) });
 });
 
-// ── 제타 화면 안 메시지 카드 ───────────────────────────
-// 제타에 들어와 있을 때 오른쪽 아래에 캐릭터 카드를 띄운다. 그리기는 콘텐츠 스크립트가 한다.
+// ── 제타 화면 안 캐릭터 버튼 ──────────────────────────
+// 제타에 들어와 있으면 오른쪽 아래에 가장 마지막에 대화한 캐릭터의 얼굴이 항상 떠 있다.
+// 얼굴을 누르면 그 캐릭터가 말을 걸고, 하던 대화방으로 가는 버튼과 추천 작품이 보인다.
+// 제타 홈에는 하던 대화로 바로 가는 길이 없어서(대화 메뉴를 거쳐 두 번 눌러야 한다) 그 자리를 채운다.
+// 그리기는 콘텐츠 스크립트가 한다.
 
-// 3일 넘게 쉰 작품 중 내가 오래 머문 캐릭터들과 성별이 맞는 상대역을 고른다.
-async function pickComeback(state, now, resting, { force }) {
-  const plays = store.resolvedPlays(state);
-  const gender = preferredGender(plays, state.plots);
-  const exclude = new Set(resting);
-  for (let tries = 0; tries < MAX_PICK_TRIES; tries++) {
-    const plotId = pickNudge(plays, [], now, { idleDays: IDLE_DAYS, ignoreCooldown: force, exclude });
-    if (!plotId) return null;
-    // 지워졌거나 정보를 못 받은 작품은 건너뛰고 다음 후보로 넘어간다.
-    const plot = await ensureVoice(await ensurePlot(plotId));
-    if (plot?.characterName && !plot.gone && matchesGender(plot, gender)) return { plotId, plot };
-    exclude.add(plotId);
+const DOCK_RECS = 5;
+
+async function dockFor() {
+  const state = await store.load();
+  const now = Date.now();
+  const cards = { ...emptyCards(), ...state.cards };
+  const recent = Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.lastAt - a.lastAt);
+
+  for (const [plotId, play] of recent.slice(0, MAX_PICK_TRIES)) {
+    // 지워졌거나 정보를 못 받은 작품은 건너뛰고 그 전에 대화한 캐릭터로 넘어간다.
+    const plot = await ensurePlot(plotId);
+    if (!plot?.characterName || plot.gone) continue;
+    // 캐릭터 말투 문구는 기다리지 않는다. 얼굴이 바로 떠야 하고, 문구는 받아 두면 다음에 열 때 쓰인다.
+    ensureVoice(plot).catch(() => {});
+
+    const days = daysSince(play.lastAt, now);
+    // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
+    const text = nudgeMessage(plot, days, Math.floor(now / DAY));
+    const slots = cardSlots(cards, now);
+    return {
+      plotId,
+      name: text.title,
+      line: text.message,
+      plotName: text.context,
+      badge: days ? `${days}일째` : '오늘',
+      imageUrl: plot.characterImageUrl || plot.imageUrl,
+      url: play.roomId ? roomUrl(play.roomId) : plotUrl(plotId),
+      // 아직 열어 보지 않은 말이 있으면 메신저처럼 얼굴에 1 을 붙인다. 열어 보면 그날은 사라진다.
+      unread: !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0),
+      // 며칠 쉰 캐릭터는 스스로 펼쳐져 말을 건다. 같은 캐릭터는 하루 한 번, 30분 간격을 지킨다.
+      open: days >= IDLE_DAYS && slots.comeback && !slots.resting.has(plotId),
+    };
   }
   return null;
 }
 
-// 여러 탭이나 빠른 화면 전환으로 카드 요청이 겹치면 하나만 처리한다. 겹친 요청은 카드를 받지 않는다.
-let cardInFlight = false;
-
-async function cardFor(options = {}) {
-  // 다른 요청을 처리하는 중이면 그렇다고 알려 준다. 콘텐츠 스크립트가 잠시 뒤 다시 묻는다.
-  if (cardInFlight) return { busy: true };
-  cardInFlight = true;
-  try {
-    return await buildCard(options);
-  } finally {
-    cardInFlight = false;
-  }
+// 펼쳤을 때 아래에 보여 줄 추천 작품. 이미 대화한 작품과 지워진 작품은 뺀다.
+async function dockRecs() {
+  const recs = await getRecommendations(false).catch(() => null);
+  const state = await store.load();
+  return (recs?.items ?? [])
+    .filter((p) => !state.plays[p.id] && !state.plots[p.id]?.gone)
+    .slice(0, DOCK_RECS)
+    .map((p) => ({ id: p.id, name: p.name, characterName: p.characterName, imageUrl: p.imageUrl, url: plotUrl(p.id) }));
 }
 
-async function buildCard({ force = false } = {}) {
-  const state = await store.load();
-  const now = Date.now();
-  const cards = { ...emptyCards(), ...state.cards };
-  const slots = cardSlots(cards, now, { force });
-  let card = null;
-
-  if (slots.comeback) {
-    const found = await pickComeback(state, now, slots.resting, { force: false }).catch(() => null);
-    if (found) {
-      const { plotId, plot } = found;
-      const days = daysSince(state.plays[plotId].lastAt, now);
-      const text = nudgeMessage(plot, days, now);
-      const roomId = state.plays[plotId].roomId;
-      card = {
-        kind: 'comeback',
-        plotId,
-        name: text.title,
-        line: text.message,
-        plotName: text.context,
-        badge: `${days}일째`,
-        imageUrl: plot.characterImageUrl || plot.imageUrl,
-        url: roomId ? roomUrl(roomId) : plotUrl(plotId),
-        button: '이어서 대화하기',
-      };
-    }
-  }
-
-  if (!card && slots.recommend) {
-    const recs = await getRecommendations(false).catch(() => null);
-    // 이미 카드로 보여 준 작품, 그사이 대화를 시작한 작품, 사이드 패널에서 눌러 본 작품은 뺀다.
-    const clicked = new Set(state.recClicks.map((r) => r.plotId));
-    const fresh = (recs?.items ?? []).filter((p) => !cards.recommendAt[p.id] && !state.plays[p.id] && !clicked.has(p.id));
-    const candidates = fresh.length || !force ? fresh : (recs?.items ?? []).slice(0, 1);
-    for (const candidate of candidates.slice(0, MAX_PICK_TRIES)) {
-      // 검색 결과에는 캐릭터 사진이 없어서 작품 상세를 받아 캐릭터 얼굴을 쓴다.
-      const plot = (await ensurePlot(candidate.id)) ?? candidate;
-      // 그사이 지워진 작품은 건너뛰고 다음 후보를 본다.
-      if (plot.gone) continue;
-      const text = firstMeetMessage(plot, now);
-      card = {
-        kind: 'recommend',
-        plotId: candidate.id,
-        name: text.title,
-        line: text.message,
-        plotName: text.context,
-        badge: '추천',
-        imageUrl: plot.characterImageUrl || plot.imageUrl,
-        url: plotUrl(candidate.id),
-        button: '만나러 가기',
-      };
-      break;
-    }
-  }
-
-  if (!card && force) {
-    const found = await pickComeback(state, now, new Set(), { force: true }).catch(() => null);
-    if (found) {
-      const text = nudgeMessage(found.plot, 0, now);
-      card = {
-        kind: 'comeback',
-        plotId: found.plotId,
-        name: text.title,
-        line: text.message,
-        plotName: text.context,
-        badge: '미리보기',
-        imageUrl: found.plot.characterImageUrl || found.plot.imageUrl,
-        url: plotUrl(found.plotId),
-        button: '이어서 대화하기',
-      };
-    }
-  }
-
-  // 간격과 표시 기록은 여기서 적지 않는다. 콘텐츠 스크립트가 카드를 실제로 그린 뒤 'shown' 을 보내면 그때 적는다.
-  // 답을 기다리는 사이 사용자가 다른 화면으로 넘어가 카드를 그리지 못한 경우에 간격을 써 버리지 않기 위해서다.
-  return card;
+// 펼쳐서 말을 읽었다고 적는다. 그날은 얼굴의 1 이 사라진다.
+async function markDockRead(plotId) {
+  if (!UUID.test(plotId ?? '')) return;
+  await store.update((s) => {
+    s.cards = { ...emptyCards(), ...s.cards, dockRead: { plotId, at: Date.now() } };
+  });
 }
 
 // 카드를 그렸는지, 눌렀는지, 닫았는지 기록한다. 추천 카드를 누르면 추천 전환율에도 넣는다.
