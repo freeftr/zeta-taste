@@ -2,7 +2,7 @@
 
 import * as store from '../src/store.js';
 import { computeTaste, describeType, tagLabel } from '../src/taste.js';
-import { calendarDaysSince, daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
+import { calendarDaysSince } from '../src/nudge.js';
 import { drawShareCard } from './share-card.js';
 
 const view = document.getElementById('view');
@@ -382,22 +382,10 @@ function dockSettings(settings, fileAccess) {
 const RESET_CONFIRM_MS = 5000;
 let resetArmedAt = 0;
 
-async function renderNudge(state) {
+async function renderNudge() {
   const level = await chrome.notifications.getPermissionLevel();
   const settings = await store.loadSettings();
   const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
-  const now = Date.now();
-  const plays = store.resolvedPlays(state);
-
-  // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 정해진 일수 넘게 안 들어간 작품
-  const paused = Object.entries(plays)
-    // 제타에서 지워진 작품은 말을 걸 수 없으니 뺀다.
-    .filter(([id, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= IDLE_DAYS && !state.plots[id]?.gone)
-    .sort(([, a], [, b]) => a.lastAt - b.lastAt)
-    .slice(0, 5);
-
-  requestPlots(state, paused.map(([id]) => id));
-
   // 확인 단계는 화면을 다시 그려도 유지하고 5초 뒤 풀린다. 대화 중에는 15초마다 화면이 다시 그려지기 때문이다.
   const armed = Date.now() - resetArmedAt < RESET_CONFIRM_MS;
   const resetButton = el('button', {
@@ -422,24 +410,6 @@ async function renderNudge(state) {
 
     el('h2', {}, '알림 상태'),
     notificationStatus(level),
-
-    el('h2', {}, '아직 기다리고 있어요!'),
-    paused.length
-      ? el(
-          'ul',
-          { className: 'list' },
-          paused.map(([plotId, play]) =>
-            el(
-              'li',
-              {},
-              plotCard(plotOf(state, plotId), {
-                onclick: openPlay(state, plotId),
-                trailing: el('div', { className: 'time' }, `${daysSince(play.lastAt, now)}일째`),
-              }),
-            ),
-          ),
-        )
-      : empty('기다리는 캐릭터가 아직 없어요.'),
 
     el(
       'section',
