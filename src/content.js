@@ -90,10 +90,13 @@
     // 대사 칸 하나에서 실제로 한 말만 뽑는다.
     // 대사 칸 안에도 기울인 글자로 된 행동 묘사가 섞여 있다. 묘사는 빼고, 말이 없고 묘사뿐이면 묘사를 쓴다.
     function spokenText(chat) {
-      const spoken = [...chat.childNodes]
-        .filter((node) => node.nodeType === Node.TEXT_NODE || (node.nodeType === Node.ELEMENT_NODE && getComputedStyle(node).fontStyle !== 'italic'))
-        .map((node) => node.textContent)
-        .join(' ');
+      // 묘사는 문단 안쪽의 기울임 표시에 들어 있어서, 글자 조각마다 자기를 감싼 요소가 기울임인지 본다.
+      const walker = document.createTreeWalker(chat, NodeFilter.SHOW_TEXT);
+      const parts = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() && getComputedStyle(node.parentElement).fontStyle !== 'italic') parts.push(node.textContent);
+      }
+      const spoken = parts.join(' ');
       return (clean(spoken) || clean(chat.textContent)).slice(0, REPLY_MAX);
     }
 
