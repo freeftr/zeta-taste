@@ -197,7 +197,7 @@ function shareSection(state, type) {
   const top = plays.find(([id]) => state.plots[id]?.characterName && !state.plots[id].gone);
 
   const make = el('button', {
-    className: 'button primary',
+    className: 'button primary share-make',
     textContent: shareCard ? '다시 만들기' : '내 ZBTI 공유하기',
     onclick: async () => {
       make.disabled = true;
@@ -534,18 +534,39 @@ async function render(options) {
   if (options?.force) window.scrollTo(0, 0);
 }
 
-for (const button of document.querySelectorAll('[role="tab"]')) {
-  button.addEventListener('click', () => {
-    currentTab = button.dataset.tab;
-    window.scrollTo(0, 0);
-    for (const b of document.querySelectorAll('[role="tab"]')) {
-      b.setAttribute('aria-selected', String(b === button));
-      b.tabIndex = b === button ? 0 : -1;
-    }
-    view.setAttribute('aria-labelledby', button.id);
-    render();
-  });
+function selectTab(button) {
+  currentTab = button.dataset.tab;
+  window.scrollTo(0, 0);
+  for (const b of document.querySelectorAll('[role="tab"]')) {
+    b.setAttribute('aria-selected', String(b === button));
+    b.tabIndex = b === button ? 0 : -1;
+  }
+  view.setAttribute('aria-labelledby', button.id);
+  return render();
 }
+
+for (const button of document.querySelectorAll('[role="tab"]')) {
+  button.addEventListener('click', () => selectTab(button));
+}
+
+// 캐릭터 버튼에서 "자세히 보기"나 "공유하기"를 눌러 열렸으면 그 탭을 보여 주고, 공유면 카드를 바로 만든다.
+const INTENT_FRESH_MS = 10_000;
+
+async function applyIntent() {
+  const { panelIntent } = await chrome.storage.session.get('panelIntent').catch(() => ({}));
+  if (!panelIntent) return false;
+  await chrome.storage.session.remove('panelIntent').catch(() => {});
+  if (Date.now() - panelIntent.at > INTENT_FRESH_MS) return false;
+  const button = document.querySelector(`[role="tab"][data-tab="${panelIntent.tab}"]`);
+  if (!button) return false;
+  await selectTab(button);
+  if (panelIntent.share && !shareCard) view.querySelector('.share-make')?.click();
+  return true;
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.panelIntent?.newValue) applyIntent();
+});
 
 // 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
 // 알림을 껐다 켜면 설정 탭을 다시 그린다.
@@ -567,7 +588,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (currentTab !== 'recommend') render();
 });
 
-render();
+applyIntent().then((applied) => applied || render());
 
 // 탭 목록에서는 좌우 화살표로 옮겨 다닌다.
 document.querySelector('[role="tablist"]').addEventListener('keydown', (event) => {

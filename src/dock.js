@@ -2,7 +2,7 @@
 // 이 파일을 먼저 싣고, 뒤에 실리는 스크립트(content.js, dock-anywhere.js)가 createZetaDock 을 부른다.
 //
 // 가장 마지막에 대화한 캐릭터의 얼굴이 떠 있고, 누르면 펼쳐져 그 캐릭터가 말을 건다.
-// 그 아래에 하던 대화방으로 가는 버튼과 추천 작품이 보인다. 페이지 스타일과 섞이지 않게 Shadow DOM 에 그린다.
+// 그 아래에 하던 대화방으로 가는 버튼, 자주 만난 캐릭터, 내 타입 요약, 추천 작품이 보인다. 자세한 기록은 확장 탭에 있다. 페이지 스타일과 섞이지 않게 Shadow DOM 에 그린다.
 
 /**
  * @param send    서비스 워커로 메시지를 보내는 함수
@@ -56,7 +56,35 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     .plot { color: rgba(255,255,255,.5); font-size: 13px; }
     .go { width: 100%; height: 50px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 12px; border: 0; border-radius: 6px;
       background: #6728ff; font-size: 16px; font-weight: 600; cursor: pointer; }
-    .recs h2 { margin: 20px 0 6px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.7); }
+    h2 { margin: 20px 0 8px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.7); }
+    /* 자주 만난 캐릭터: 얼굴을 한 줄에 네 명까지 */
+    .friends .faces { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .friend { min-width: 0; padding: 6px 2px; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+    .friend:hover { background: rgba(62,62,66,.6); }
+    .friend img, .friend canvas { display: block; width: 56px; height: 56px; margin: 0 auto 6px; border-radius: 50%;
+      object-fit: cover; background: #3e3e42; }
+    .friend span { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* 내 타입 요약. 누르면 확장 탭이 열린다. */
+    .mine { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; border: 0; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(103,40,255,.45), rgba(103,40,255,.16)); text-align: left; cursor: pointer; }
+    .mine:hover { background: linear-gradient(135deg, rgba(103,40,255,.6), rgba(103,40,255,.24)); }
+    .mine .text { flex: 1; min-width: 0; }
+    .mine .type { display: block; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mine .tags { display: block; margin-top: 3px; color: rgba(255,255,255,.7); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mine .more { flex: none; color: rgba(255,255,255,.6); font-size: 20px; }
+    .share { width: 100%; height: 42px; margin-top: 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
+      background: transparent; font-size: 14px; font-weight: 500; cursor: pointer; }
+    .share:hover { background: rgba(62,62,66,.6); }
+    .title-row { display: flex; justify-content: space-between; align-items: baseline; }
+    .more-recs { padding: 4px; border: 0; background: transparent; color: rgba(255,255,255,.55); font-size: 13px; cursor: pointer; }
+    .more-recs:hover { color: #fff; }
+    /* 맨 아래: 끄기와 전체 보기 */
+    .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.55); font-size: 13px; }
+    .foot button { padding: 6px 4px; border: 0; background: transparent; color: inherit; font-size: 13px; cursor: pointer; }
+    .foot button:hover { color: #fff; }
+    .foot .danger { color: #ff6b61; }
+    .foot .ask { flex: 1; }
     .rec { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px; border: 0; border-radius: 10px;
       background: transparent; text-align: left; cursor: pointer; }
     .rec:hover { background: rgba(62,62,66,.6); }
@@ -129,7 +157,18 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
           <div class="head"><img class="avatar" alt=""><div class="who"><div class="name"></div><span class="badge"></span></div>
             <button class="close" aria-label="접기">✕</button></div>
           <div class="bubble"></div><div class="plot"></div><button class="go"></button>
-          <div class="recs" hidden><h2>이런 작품은 어때요?</h2><div class="list"></div></div>
+          <div class="friends" hidden><h2>자주 만난 캐릭터</h2><div class="faces"></div></div>
+          <div class="taste" hidden><h2>내 Zeta MBTI</h2>
+            <button class="mine"><span class="text"><span class="type"></span><span class="tags"></span></span><span class="more" aria-hidden="true">›</span></button>
+            <button class="share">내 ZBTI 공유하기</button></div>
+          <div class="recs" hidden><div class="title-row"><h2>이런 작품은 어때요?</h2><button class="more-recs">더 보기 ›</button></div><div class="list"></div></div>
+          <div class="foot">
+            <button class="off">팝업 끄기</button>
+            <span class="ask" hidden>알림도 함께 꺼져요. 설정 탭에서 다시 켤 수 있어요.</span>
+            <button class="off-yes danger" hidden>끄기</button>
+            <button class="off-no" hidden>취소</button>
+            <button class="all">전체 기록 보기 ›</button>
+          </div>
         </div>
         <div class="row">
           <button class="toast" hidden aria-live="polite"><span class="from"></span><span class="said"></span></button>
@@ -198,6 +237,67 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
       $('.recs').hidden = false;
     }
 
+    // 내 타입 한 줄과 자주 만난 캐릭터. 처음 펼칠 때 한 번 받는다.
+    let extrasLoaded = false;
+    async function loadExtras() {
+      if (extrasLoaded) return;
+      extrasLoaded = true;
+      let extras = null;
+      try {
+        extras = (await chrome.runtime.sendMessage({ type: 'dock-extras', plotId: dock.plotId }))?.result;
+      } catch {
+        // 확장과 연결이 끊겼으면 이 구역 없이 둔다.
+      }
+      if (extras?.friends?.length) {
+        for (const friend of extras.friends) {
+          const button = document.createElement('button');
+          button.className = 'friend';
+          button.setAttribute('aria-label', `${friend.name} 만나러 가기`);
+          const img = document.createElement('img');
+          img.alt = '';
+          setImage(img, friend.imageUrl);
+          const name = document.createElement('span');
+          name.textContent = friend.name;
+          button.append(img, name);
+          button.addEventListener('click', () => {
+            send({ type: 'card-action', kind: 'comeback', plotId: friend.id, action: 'open' });
+            go(friend.url);
+          });
+          $('.faces').append(button);
+        }
+        $('.friends').hidden = false;
+      }
+      if (extras?.type) {
+        $('.mine .type').textContent = extras.type.name;
+        $('.mine .tags').textContent = extras.type.tags.join(' ');
+        $('.mine').setAttribute('aria-label', `내 Zeta MBTI ${extras.type.name} 자세히 보기`);
+        $('.taste').hidden = false;
+      }
+    }
+
+    // 확장 탭은 누른 그 순간에만 열 수 있어서, 기다리지 않고 바로 메시지를 보낸다.
+    const openPanel = (tab, share = false) => send({ type: 'open-panel', tab, share });
+    $('.mine').addEventListener('click', () => openPanel('taste'));
+    $('.share').addEventListener('click', () => openPanel('taste', true));
+    $('.all').addEventListener('click', () => openPanel('ranking'));
+    $('.more-recs').addEventListener('click', () => openPanel('recommend'));
+
+    // 끄기는 한 번 더 묻는다. 팝업과 알림이 함께 꺼지고 설정 탭에서만 다시 켤 수 있기 때문이다.
+    const askOff = (asking) => {
+      $('.off').hidden = asking;
+      $('.all').hidden = asking;
+      $('.ask').hidden = !asking;
+      $('.off-yes').hidden = !asking;
+      $('.off-no').hidden = !asking;
+    };
+    $('.off').addEventListener('click', () => askOff(true));
+    $('.off-no').addEventListener('click', () => askOff(false));
+    $('.off-yes').addEventListener('click', () => {
+      send({ type: 'dock-off' });
+      removeDock();
+      onClose();
+    });
+
     // 펼칠 때마다 대사를 다시 받는다. 제타 대화방이 열려 있으면 그사이 온 마지막 말로 바뀐다.
     async function refreshLine() {
       if (dock.reply) return;
@@ -214,6 +314,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
       $('.panel').hidden = !open;
       $('.face').setAttribute('aria-expanded', String(open));
       if (!open) return;
+      loadExtras();
       loadRecs();
       refreshLine();
       // 스스로 펼쳐진 것은 읽은 것으로 치지 않는다. 사용자가 직접 열었을 때만 1 을 지운다.

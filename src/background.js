@@ -3,7 +3,7 @@
 import * as store from './store.js';
 import { isWatching } from './activity.js';
 import { countByTags, getPlot, getTagCount, isGone, plotUrl, roomListUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
-import { computeTaste } from './taste.js';
+import { computeTaste, describeType, tagLabel } from './taste.js';
 import {
   buildQueries,
   buildRefillQueries,
@@ -65,6 +65,10 @@ const handlers = {
   'set-settings': (msg) => setSettings(msg.settings),
   'dock-recs': () => dockRecs(),
   'dock-read': (msg) => markDockRead(msg.plotId),
+  'dock-extras': (msg) => dockExtras(msg.plotId),
+  'dock-off': () => setSettings({ enabled: false }),
+  // 확장 탭은 메시지를 받은 그 자리에서 이미 열었다(아래 리스너). 여기서는 답만 한다.
+  'open-panel': () => true,
   'card-action': (msg) => recordCardAction(msg),
   'share-kakao': (msg) => shareKakao(msg),
   'share-x': (msg) => shareX(msg),
@@ -104,6 +108,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
   if ((PANEL_ONLY.has(msg.type) && sender.tab) || (ZETA_ONLY.has(msg.type) && !fromZeta(sender))) return false;
+  // 확장 탭은 사용자가 누른 그 순간에만 열 수 있다. 저장소를 읽고 나면 늦으니 여기서 바로 연다.
+  if (msg.type === 'open-panel' && sender.tab) openPanel(sender.tab, msg);
   useAccount(msg, sender)
     .then(() => handler(msg, sender))
     .then((result) => sendResponse({ ok: true, result }))
@@ -566,7 +572,7 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
 // 제타 홈에는 하던 대화로 바로 가는 길이 없어서(대화 메뉴를 거쳐 두 번 눌러야 한다) 그 자리를 채운다.
 // 그리기는 콘텐츠 스크립트가 한다.
 
-const DOCK_RECS = 5;
+const DOCK_RECS = 3;
 const DOCK_VOICE_WAIT_MS = 2500;
 
 async function dockFor() {
@@ -785,6 +791,37 @@ async function dockRecs() {
     .filter((p) => !state.plays[p.id] && !state.plots[p.id]?.gone)
     .slice(0, DOCK_RECS)
     .map((p) => ({ id: p.id, name: p.name, characterName: p.characterName, imageUrl: p.imageUrl, url: plotUrl(p.id) }));
+}
+
+// 캐릭터 버튼에서 확장 탭을 연다. 어느 탭을 보여 줄지, 공유 카드를 바로 만들지는 잠깐 적어 두고 확장 탭이 읽는다.
+function openPanel(tab, { tab: name, share }) {
+  chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  const intent = { tab: ['taste', 'ranking', 'recommend', 'nudge'].includes(name) ? name : 'taste', share: Boolean(share), at: Date.now() };
+  chrome.storage.session.set({ panelIntent: intent }).catch(() => {});
+}
+
+// 펼친 화면에 함께 보여 줄 것: 내 타입 한 줄과 자주 만난 캐릭터. 자세한 내용은 확장 탭에 있다.
+const DOCK_FRIENDS = 4;
+
+async function dockExtras(currentPlotId) {
+  const state = await store.load();
+  const plays = store.resolvedPlays(state);
+  const type = describeType(computeTaste(plays, state.plots, store.tagCountMap(state)));
+  const friends = Object.entries(plays)
+    .sort(([, a], [, b]) => b.seconds - a.seconds)
+    // 지금 얼굴로 떠 있는 캐릭터는 위에 이미 있으니 뺀다.
+    .filter(([id]) => id !== currentPlotId && state.plots[id]?.characterName && !state.plots[id].gone)
+    .slice(0, DOCK_FRIENDS)
+    .map(([id, play]) => ({
+      id,
+      name: state.plots[id].characterName,
+      imageUrl: state.plots[id].characterImageUrl || state.plots[id].imageUrl,
+      url: play.roomId ? roomUrl(play.roomId) : plotUrl(id),
+    }));
+  return {
+    type: type && { name: type.name, focus: type.focus, tags: type.top.slice(0, 3).map((t) => `#${tagLabel(t.tag)}`) },
+    friends,
+  };
 }
 
 // 펼쳐서 말을 읽었다고 적는다. 그날은 얼굴의 1 이 사라진다.
