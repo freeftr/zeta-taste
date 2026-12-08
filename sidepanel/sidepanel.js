@@ -195,7 +195,7 @@ function shareSection(state, type) {
 
   const make = el('button', {
     className: 'button primary',
-    textContent: shareCard ? '카드 다시 만들기' : '공유 카드 만들기',
+    textContent: shareCard ? '다시 만들기' : '내 ZBTI 공유하기',
     onclick: async () => {
       make.disabled = true;
       make.textContent = '만드는 중...';
