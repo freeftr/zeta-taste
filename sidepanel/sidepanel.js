@@ -6,7 +6,7 @@ import { calendarDaysSince } from '../src/nudge.js';
 import { drawShareCard } from './share-card.js';
 
 const view = document.getElementById('view');
-let currentTab = 'ranking';
+let currentTab = 'taste';
 
 // ── 작은 도우미 ──────────────────────────────────────
 
@@ -256,7 +256,8 @@ function shareSection(state, type) {
 function renderTaste(state) {
   const taste = computeTaste(store.resolvedPlays(state), state.plots, store.tagCountMap(state));
   const type = describeType(taste);
-  if (!type) return empty('대화 기록이 쌓이면 취향 타입을 알려 드려요.');
+  // 처음 여는 탭이라, 기록이 없으면 무엇을 하면 되는지부터 알려 준다.
+  if (!type) return firstGuide();
 
   return [
     el(
