@@ -19,7 +19,24 @@ async function currentKey() {
 }
 
 // 이 키가 바뀌면 화면을 다시 그려야 한다.
-export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key.startsWith('state:');
+export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key === SETTINGS_KEY || key.startsWith('state:');
+
+// 캐릭터 버튼 설정. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
+// - dock: 제타 화면에 캐릭터 버튼을 띄운다
+// - anywhere: 다른 사이트에서도 띄운다. 브라우저 권한을 따로 허락해야 한다.
+const SETTINGS_KEY = 'settings';
+export const DEFAULT_SETTINGS = { dock: true, anywhere: false };
+
+export async function loadSettings() {
+  const { [SETTINGS_KEY]: saved } = await chrome.storage.local.get(SETTINGS_KEY);
+  return { ...DEFAULT_SETTINGS, ...saved };
+}
+
+export async function saveSettings(patch) {
+  const next = { ...(await loadSettings()), ...patch };
+  await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+  return next;
+}
 
 function emptyState() {
   return {

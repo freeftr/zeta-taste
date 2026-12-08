@@ -381,3 +381,66 @@ button.card:hover {
   padding-top: 8px;
   border-top: 1px solid var(--surface);
 }
+
+/* 설정 한 줄: 왼쪽에 설명, 오른쪽에 스위치 */
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.setting .body {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting .title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setting .muted {
+  margin-top: 2px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--badge);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+
+.switch[aria-checked='true'] {
+  background: var(--primary);
+}
+
+.switch[aria-checked='true']::after {
+  transform: translateX(18px);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

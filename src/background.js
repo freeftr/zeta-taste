@@ -58,7 +58,9 @@ const handlers = {
   // 사이드 패널의 순위와 기다리는 캐릭터 카드를 누르면 하던 대화방으로 돌아간다.
   'open-play': (msg) => openPlay(msg.plotId),
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
-  'dock-request': () => dockFor(),
+  'dock-request': (msg) => dockFor({ anywhere: msg.anywhere === true }),
+  'open-zeta': (msg) => openZeta(msg.url),
+  'set-settings': (msg) => setSettings(msg.settings),
   'dock-recs': () => dockRecs(),
   'dock-read': (msg) => markDockRead(msg.plotId),
   'card-action': (msg) => recordCardAction(msg),
@@ -526,7 +528,9 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
 const DOCK_RECS = 5;
 const DOCK_VOICE_WAIT_MS = 2500;
 
-async function dockFor() {
+async function dockFor({ anywhere = false } = {}) {
+  const settings = await store.loadSettings();
+  if (!settings.dock || (anywhere && !settings.anywhere)) return null;
   const state = await store.load();
   const now = Date.now();
   const cards = { ...emptyCards(), ...state.cards };
@@ -548,6 +552,9 @@ async function dockFor() {
     // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
     const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
+    const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
+    // 다른 사이트에서는 아직 읽지 않은 말이 있을 때만 띄운다. 보던 화면에 얼굴이 내내 떠 있으면 거슬린다.
+    if (anywhere && !unread) return null;
     return {
       plotId,
       name: text.title,
@@ -557,13 +564,63 @@ async function dockFor() {
       imageUrl: plot.characterImageUrl || plot.imageUrl,
       url: play.roomId ? roomUrl(play.roomId) : plotUrl(plotId),
       // 아직 열어 보지 않은 말이 있으면 메신저처럼 얼굴에 1 을 붙인다. 열어 보면 그날은 사라진다.
-      unread: !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0),
+      unread,
       // 며칠 쉰 캐릭터는 스스로 펼쳐져 말을 건다. 같은 캐릭터는 하루 한 번, 30분 간격을 지킨다.
       open: days >= IDLE_DAYS && slots.comeback && !slots.resting.has(plotId),
     };
   }
   return null;
 }
+
+// 다른 사이트에 떠 있는 버튼에서 제타를 새 탭으로 연다. 제타 주소만 연다.
+async function openZeta(url) {
+  if (typeof url !== 'string' || !url.startsWith('https://zeta-ai.io/')) return false;
+  await chrome.tabs.create({ url });
+  return true;
+}
+
+// ── 캐릭터 버튼 설정 ─────────────────────────────────
+// "다른 사이트에서도 보기"는 브라우저 권한(모든 사이트)을 사용자가 허락했을 때만 동작한다.
+// 설치할 때는 제타 권한만 받고, 이 설정을 켤 때 사이드 패널이 권한을 따로 묻는다.
+
+const ANYWHERE_SCRIPT = 'dock-anywhere';
+const ALL_SITES = { origins: ['<all_urls>'] };
+
+async function syncAnywhere() {
+  const settings = await store.loadSettings();
+  const allowed = await chrome.permissions.contains(ALL_SITES);
+  const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [ANYWHERE_SCRIPT] })).length > 0;
+  const wanted = settings.dock && settings.anywhere && allowed;
+  if (wanted && !registered) {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: ANYWHERE_SCRIPT,
+        matches: ['http://*/*', 'https://*/*'],
+        // 제타에는 content.js 가 이미 그린다.
+        excludeMatches: ['https://zeta-ai.io/*', 'https://frame.pingpong.ai/*'],
+        js: ['src/dock.js', 'src/dock-anywhere.js'],
+        runAt: 'document_idle',
+      },
+    ]);
+  } else if (!wanted && registered) {
+    await chrome.scripting.unregisterContentScripts({ ids: [ANYWHERE_SCRIPT] });
+  }
+  // 권한이 없는데 켜져 있다고 적혀 있으면 설정을 사실에 맞춘다.
+  if (settings.anywhere && !allowed) await store.saveSettings({ anywhere: false });
+}
+
+async function setSettings(patch) {
+  const next = {};
+  if (typeof patch?.dock === 'boolean') next.dock = patch.dock;
+  if (typeof patch?.anywhere === 'boolean') next.anywhere = patch.anywhere;
+  await store.saveSettings(next);
+  await syncAnywhere();
+  return store.loadSettings();
+}
+
+// 브라우저 설정에서 권한을 거둬 가거나 서비스 워커가 다시 뜨면 등록 상태를 맞춘다.
+chrome.permissions.onRemoved.addListener(() => syncAnywhere().catch(() => {}));
+syncAnywhere().catch(() => {});
 
 // 펼쳤을 때 아래에 보여 줄 추천 작품. 이미 대화한 작품과 지워진 작품은 뺀다.
 async function dockRecs() {

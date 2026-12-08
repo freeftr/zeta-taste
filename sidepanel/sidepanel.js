@@ -249,7 +249,7 @@ async function renderRecommend(state, { force = false } = {}) {
   ];
 }
 
-// ── 탭: 알림 ────────────────────────────────────────
+// ── 탭: 설정 ────────────────────────────────────────
 // 사용자가 말 걸기를 끄는 설정은 없다. 우리가 보내는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내한다.
 
 function notificationStatus(level) {
@@ -264,12 +264,71 @@ function notificationStatus(level) {
   );
 }
 
+// 켜고 끄는 스위치 한 줄
+function switchRow({ title, note, checked, disabled = false, onchange }) {
+  const button = el('button', {
+    className: 'switch',
+    role: 'switch',
+    disabled,
+    onclick: async () => {
+      button.disabled = true;
+      await onchange(button.getAttribute('aria-checked') !== 'true');
+      button.disabled = false;
+    },
+  });
+  button.setAttribute('aria-checked', String(checked));
+  button.setAttribute('aria-label', title);
+  return el(
+    'div',
+    { className: 'setting' },
+    el('div', { className: 'body' }, el('div', { className: 'title' }, title), el('p', { className: 'muted' }, note)),
+    button,
+  );
+}
+
+const ALL_SITES = { origins: ['<all_urls>'] };
+let settingsMessage = '';
+
+// 제타 화면 오른쪽 아래에 떠 있는 캐릭터 버튼을 끄고 켠다.
+function dockSettings(settings) {
+  return [
+    el('h2', {}, '캐릭터 버튼'),
+    switchRow({
+      title: '제타에서 보기',
+      note: '마지막에 대화한 캐릭터의 얼굴을 제타 화면 오른쪽 아래에 띄워요.',
+      checked: settings.dock,
+      onchange: (on) => send('set-settings', { settings: { dock: on } }),
+    }),
+    switchRow({
+      title: '다른 사이트에서도 보기',
+      note: '아직 읽지 않은 말이 있을 때만 떠요. 켜면 크롬이 모든 사이트에 대한 권한을 물어봐요. 버튼을 그리는 데만 쓰고 페이지 내용은 읽지 않아요.',
+      checked: settings.dock && settings.anywhere,
+      disabled: !settings.dock,
+      onchange: async (on) => {
+        settingsMessage = '';
+        // 권한은 누른 직후에만 물을 수 있어서 서비스 워커가 아니라 여기서 묻는다.
+        if (on && !(await chrome.permissions.request(ALL_SITES).catch(() => false))) {
+          settingsMessage = '권한을 허락하지 않아 켜지 못했어요.';
+          render();
+          return;
+        }
+        await send('set-settings', { settings: { anywhere: on } });
+        if (!on) await chrome.permissions.remove(ALL_SITES).catch(() => false);
+        else settingsMessage = '이미 열려 있는 탭은 새로 고쳐야 보여요.';
+        render();
+      },
+    }),
+    settingsMessage ? el('p', { className: 'muted note' }, settingsMessage) : null,
+  ];
+}
+
 const RESET_CONFIRM_MS = 5000;
 let resetArmedAt = 0;
 let previewMessage = '';
 
 async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
+  const settings = await store.loadSettings();
   const now = Date.now();
   const plays = store.resolvedPlays(state);
 
@@ -317,6 +376,8 @@ async function renderNudge(state) {
   });
 
   return [
+    dockSettings(settings),
+
     el('h2', {}, '알림 상태'),
     notificationStatus(level),
     el(
@@ -399,7 +460,7 @@ for (const button of document.querySelectorAll('[role="tab"]')) {
 }
 
 // 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
-// 알림을 껐다 켜면 알림 탭을 다시 그린다.
+// 알림을 껐다 켜면 설정 탭을 다시 그린다.
 chrome.notifications.onPermissionLevelChanged.addListener(() => {
   if (currentTab === 'nudge') render();
 });
