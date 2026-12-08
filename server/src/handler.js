@@ -37,7 +37,8 @@ let client;
 async function claude() {
   if (client) return client;
   const { Parameter } = await ssm.send(new GetParameterCommand({ Name: KEY_PARAM, WithDecryption: true }));
-  client = new Anthropic({ apiKey: Parameter.Value, maxRetries: 1, timeout: 20_000 });
+  // 확장은 15초에 끊고 Lambda 는 30초에 끝난다. 재시도 없이 12초 안에 끝내 그 안에 들어오게 한다.
+  client = new Anthropic({ apiKey: Parameter.Value, maxRetries: 0, timeout: 12_000 });
   return client;
 }
 
@@ -103,7 +104,7 @@ export async function handler(event) {
     return cached.Item.voice ? json(200, cached.Item.voice) : json(422, { error: 'unavailable' });
   }
 
-  // 전체 한도를 먼저 본다. 사용자나 IP 한도에 걸린 요청이 전체 한도를 깎지 않게 순서를 둔다.
+  // 설치 ID, IP, 전체 순서로 본다. 앞 한도에 걸린 요청이 전체 한도를 깎지 않게 전체를 마지막에 둔다.
   const ip = event.requestContext.http.sourceIp ?? 'unknown';
   const allowed =
     (await take(`client#${input.clientId}`, DAILY_CLIENT_LIMIT)) &&

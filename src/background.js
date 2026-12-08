@@ -2,7 +2,7 @@
 
 import * as store from './store.js';
 import { isWatching } from './activity.js';
-import { countByTags, getPlot, getTagCount, isGone, plotUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
+import { countByTags, getPlot, getTagCount, isGone, plotUrl, roomListUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
 import { computeTaste } from './taste.js';
 import {
   buildQueries,
@@ -55,6 +55,9 @@ const handlers = {
   'get-recommendations': (msg) => getRecommendations(msg.force),
   'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
+  // 사이드 패널의 순위와 기다리는 캐릭터 카드를 누르면 하던 대화방으로 돌아간다.
+  'open-play': (msg) => openPlay(msg.plotId),
+  'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
   'card-request': (msg) => cardFor({ force: msg.force }),
   'card-action': (msg) => recordCardAction(msg),
   // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
@@ -385,6 +388,15 @@ async function openRecommendation(plotId) {
     s.recClicks = [...s.recClicks, { plotId, clickedAt: Date.now(), secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
   });
   await chrome.tabs.create({ url: plotUrl(plotId) });
+}
+
+// 대화방을 알면 대화방으로, 모르면 작품 소개로 간다. 알림을 눌렀을 때와 같은 규칙이다.
+async function openPlay(plotId) {
+  if (!UUID.test(String(plotId))) return false;
+  const state = await store.load();
+  const roomId = state.plays[plotId]?.roomId;
+  await chrome.tabs.create({ url: roomId ? roomUrl(roomId) : plotUrl(plotId) });
+  return true;
 }
 
 // ── 말 걸기 ─────────────────────────────────────────

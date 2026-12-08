@@ -9,6 +9,7 @@ const WEB = 'https://zeta-ai.io/ko';
 
 export const plotUrl = (plotId) => `${WEB}/plots/${plotId}/profile`;
 export const roomUrl = (roomId) => `${WEB}/rooms/${roomId}`;
+export const roomListUrl = `${WEB}/rooms`;
 
 // 제타가 느리면 추천이나 카드가 끝없이 기다리지 않게 요청마다 시간 제한을 둔다.
 const TIMEOUT_MS = 8000;

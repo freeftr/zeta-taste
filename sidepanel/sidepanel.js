@@ -49,6 +49,12 @@ function formatAgo(ts) {
 
 const empty = (text) => el('p', { className: 'empty' }, text);
 
+// 제타 태그는 소문자로 맞춰 저장한다. 화면에는 hl, bl 같은 짧은 영문 태그만 대문자로 보여 준다.
+const displayTag = (tag) => `#${/^[a-z]{1,3}$/.test(tag) ? tag.toUpperCase() : tag}`;
+
+// 누르면 하던 대화방으로 돌아가는 카드에 붙이는 설정
+const openPlay = (state, plotId) => (state.plots[plotId]?.gone ? undefined : () => send('open-play', { plotId }));
+
 // 작품 정보를 아직 못 받았거나 제타에서 지워진 작품의 이름 자리에 보여 줄 말
 function fallbackName(plot) {
   if (plot.gone) return '지워진 작품';
@@ -102,8 +108,35 @@ async function requestPlots(state, plotIds) {
 // 받기에 실패한 작품은 "불러오는 중" 대신 못 불러왔다고 보여 준다.
 const plotOf = (state, id) => state.plots[id] ?? (failedPlots.has(id) ? { missing: true } : {});
 
+const roomListButton = () =>
+  el('button', { className: 'button', onclick: () => send('open-room-list') }, '제타 대화 목록 열기');
+
 const pendingNote = (count) =>
-  count ? el('p', { className: 'muted note' }, `아직 작품을 찾지 못한 대화방이 ${count}개 있어요. 제타의 대화 목록을 한 번 열면 찾아요.`) : null;
+  count
+    ? el(
+        'div',
+        { className: 'notice' },
+        el('div', { className: 'title' }, `아직 작품을 찾지 못한 대화방이 ${count}개 있어요`),
+        el('p', { className: 'muted' }, '제타의 대화 목록을 한 번 열면 어떤 작품인지 찾아서 순위에 넣어요.'),
+        el('div', { className: 'actions' }, roomListButton()),
+      )
+    : null;
+
+// 처음 설치한 사람에게 무엇을 하면 되는지 순서대로 알려 준다.
+const firstGuide = () =>
+  el(
+    'div',
+    { className: 'guide' },
+    el('div', { className: 'title' }, '이렇게 시작해요'),
+    el(
+      'ol',
+      {},
+      el('li', {}, '제타의 대화 목록을 한 번 열어요. 지금까지 하던 대화방이 어떤 작품인지 알게 돼요.'),
+      el('li', {}, '평소처럼 캐릭터와 대화해요. 머문 시간이 여기에 쌓여요.'),
+      el('li', {}, '시간이 쌓이면 Zeta MBTI와 추천이 채워져요.'),
+    ),
+    el('div', { className: 'actions' }, roomListButton()),
+  );
 
 // ── 탭: 순위 ─────────────────────────────────────────
 
@@ -112,7 +145,7 @@ function renderRanking(state) {
   const pendingRooms = Object.keys(state.plays).length - plays.length;
 
   if (!plays.length) {
-    return [empty('제타에서 캐릭터와 대화하면 여기에 쌓여요.'), pendingNote(pendingRooms)];
+    return pendingRooms ? [pendingNote(pendingRooms)] : [firstGuide()];
   }
   requestPlots(state, plays.map(([id]) => id));
 
@@ -126,6 +159,7 @@ function renderRanking(state) {
           'li',
           {},
           plotCard(plotOf(state, plotId), {
+            onclick: openPlay(state, plotId),
             leading: el('span', { className: 'rank' }, String(i + 1)),
             trailing: el(
               'div',
@@ -161,7 +195,7 @@ function renderTaste(state) {
       el(
         'div',
         { className: 'bar' },
-        el('div', { className: 'row' }, el('span', {}, `#${t.tag}`), el('span', { className: 'muted' }, formatRate(t.share))),
+        el('div', { className: 'row' }, el('span', {}, displayTag(t.tag)), el('span', { className: 'muted' }, formatRate(t.share))),
         el('div', { className: 'track' }, el('div', { className: 'fill', style: `width:${Math.round(t.share * 100)}%` })),
       ),
     ),
@@ -171,7 +205,9 @@ function renderTaste(state) {
 // ── 탭: 추천 ─────────────────────────────────────────
 
 async function renderRecommend(state, { force = false } = {}) {
-  view.replaceChildren(empty('취향에 맞는 작품을 찾는 중이에요...'));
+  // 다시 찾을 때는 보던 목록을 지우지 않는다. 화면 높이가 출렁이지 않고, 끝나면 맨 위로 올려 바뀐 목록을 처음부터 보여 준다.
+  if (force) view.classList.add('busy');
+  else view.replaceChildren(empty('취향에 맞는 작품을 찾는 중이에요...'));
   const res = await send('get-recommendations', { force });
   const retry = el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render() }, '다시 시도'));
   if (!res.ok) return [empty(`추천을 불러오지 못했어요. ${res.error ?? ''}`), retry];
@@ -181,7 +217,7 @@ async function renderRecommend(state, { force = false } = {}) {
   if (noTaste) return empty('대화 기록이 쌓이면 취향에 맞는 작품을 추천해 드려요.');
 
   const refind = el('button', {
-    className: 'button',
+    className: 'button small',
     textContent: '다시 찾기',
     onclick: () => {
       refind.disabled = true;
@@ -191,7 +227,7 @@ async function renderRecommend(state, { force = false } = {}) {
   });
 
   return [
-    el('h2', {}, '이런 작품은 어때요?'),
+    el('div', { className: 'heading' }, el('h2', {}, '이런 작품은 어때요?'), refind),
     items.length
       ? el(
           'ul',
@@ -205,16 +241,15 @@ async function renderRecommend(state, { force = false } = {}) {
                 trailing: null,
                 byPlot: true,
               }),
-              el('div', { className: 'chips' }, plot.matched.slice(0, 4).map((t) => el('span', { className: 'chip' }, `#${t}`))),
+              el('div', { className: 'chips' }, plot.matched.slice(0, 4).map((t) => el('span', { className: 'chip' }, displayTag(t)))),
             ),
           ),
         )
       : empty('취향에 맞는 작품을 찾지 못했어요.'),
-    el('div', { className: 'actions' }, refind),
   ];
 }
 
-// ── 탭: 알림 설정 ────────────────────────────────────
+// ── 탭: 알림 ────────────────────────────────────────
 // 사용자가 말 걸기를 끄는 설정은 없다. 우리가 보내는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내한다.
 
 function notificationStatus(level) {
@@ -301,6 +336,7 @@ async function renderNudge(state) {
               'li',
               {},
               plotCard(plotOf(state, plotId), {
+                onclick: openPlay(state, plotId),
                 trailing: el('div', { className: 'time' }, `${daysSince(play.lastAt, now)}일째`),
               }),
             ),
@@ -308,7 +344,13 @@ async function renderNudge(state) {
         )
       : empty('기다리는 캐릭터가 아직 없어요.'),
 
-    el('div', { className: 'actions' }, resetButton),
+    el(
+      'section',
+      { className: 'manage' },
+      el('h2', {}, '기록 관리'),
+      el('p', { className: 'muted' }, '머문 시간, 취향, 추천과 알림 기록이 모두 지워지고 되돌릴 수 없어요. 기록은 이 브라우저에만 저장돼요.'),
+      el('div', { className: 'actions' }, resetButton),
+    ),
   ];
 }
 
@@ -337,7 +379,10 @@ async function render(options) {
       el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render() }, '다시 시도')),
     ];
   }
-  if (seq === renderSeq && tab === currentTab) view.replaceChildren(...[content].flat(Infinity).filter(Boolean));
+  if (seq !== renderSeq || tab !== currentTab) return;
+  view.classList.remove('busy');
+  view.replaceChildren(...[content].flat(Infinity).filter(Boolean));
+  if (options?.force) window.scrollTo(0, 0);
 }
 
 for (const button of document.querySelectorAll('[role="tab"]')) {
@@ -354,7 +399,7 @@ for (const button of document.querySelectorAll('[role="tab"]')) {
 }
 
 // 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
-// 알림을 껐다 켜면 알림 설정 탭을 다시 그린다.
+// 알림을 껐다 켜면 알림 탭을 다시 그린다.
 chrome.notifications.onPermissionLevelChanged.addListener(() => {
   if (currentTab === 'nudge') render();
 });
