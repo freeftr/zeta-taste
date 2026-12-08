@@ -78,8 +78,8 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     .title-row { display: flex; justify-content: space-between; align-items: baseline; }
     .more-recs { padding: 4px; border: 0; background: transparent; color: rgba(255,255,255,.55); font-size: 13px; cursor: pointer; }
     .more-recs:hover { color: #fff; }
-    /* 맨 아래: 끄기와 전체 보기 */
-    .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px;
+    /* 맨 아래: 끄기 */
+    .foot { display: flex; justify-content: flex-start; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px;
       border-top: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.55); font-size: 13px; }
     .foot button { padding: 6px 4px; border: 0; background: transparent; color: inherit; font-size: 13px; cursor: pointer; }
     .foot button:hover { color: #fff; }
@@ -167,7 +167,6 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
             <span class="ask" hidden>알림도 함께 꺼져요. 설정 탭에서 다시 켤 수 있어요.</span>
             <button class="off-yes danger" hidden>끄기</button>
             <button class="off-no" hidden>취소</button>
-            <button class="all">전체 기록 보기 ›</button>
           </div>
         </div>
         <div class="row">
@@ -279,13 +278,11 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     const openPanel = (tab, share = false) => send({ type: 'open-panel', tab, share });
     $('.mine').addEventListener('click', () => openPanel('taste'));
     $('.share').addEventListener('click', () => openPanel('taste', true));
-    $('.all').addEventListener('click', () => openPanel('ranking'));
     $('.more-recs').addEventListener('click', () => openPanel('recommend'));
 
     // 끄기는 한 번 더 묻는다. 팝업과 알림이 함께 꺼지고 설정 탭에서만 다시 켤 수 있기 때문이다.
     const askOff = (asking) => {
       $('.off').hidden = asking;
-      $('.all').hidden = asking;
       $('.ask').hidden = !asking;
       $('.off-yes').hidden = !asking;
       $('.off-no').hidden = !asking;
