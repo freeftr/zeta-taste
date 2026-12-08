@@ -67,6 +67,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
   // 지금 떠 있는 버튼이 누구 것인지. 같은 캐릭터면 화면을 옮겨도 다시 그리지 않는다.
   let dockPlotId = null;
   let dockReplyAt = 0;
+  let dockName = '';
   // 답장 말풍선을 보여 주는 시간
   const TOAST_MS = 12_000;
   let isOpen = () => false;
@@ -187,7 +188,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
       try {
         if (!chrome.runtime?.id) return;
         const fresh = (await chrome.runtime.sendMessage({ type: 'dock-request' }))?.result;
-        if (fresh?.plotId === dock.plotId && fresh.line) $('.bubble').textContent = fresh.line;
+        if (fresh?.plotId === dock.plotId && fresh.name === dock.name && fresh.line) $('.bubble').textContent = fresh.line;
       } catch {
         // 확장과 연결이 끊겼으면 처음 받은 대사를 그대로 둔다.
       }
@@ -229,6 +230,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     document.documentElement.append(host);
     dockPlotId = dock.plotId;
     dockReplyAt = dock.reply?.at ?? 0;
+    dockName = dock.name;
     if (dock.open && visible()) setOpen(true, { auto: true });
     isOpen = () => !$('.panel').hidden;
   }
@@ -240,5 +242,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     isOpen: () => isOpen(),
     plotId: () => dockPlotId,
     replyAt: () => dockReplyAt,
+    // 같은 작품이어도 마지막에 말한 캐릭터가 바뀌면 얼굴을 다시 그려야 한다.
+    name: () => dockName,
   };
 }

@@ -125,8 +125,8 @@
       return text ? { name: '', text } : null;
     }
 
-    // 캐릭터 팝업을 열면 서비스 워커가 "이 캐릭터가 마지막으로 한 말이 뭐냐"고 묻는다.
-    // 팝업의 얼굴과 말이 어긋나지 않게, 등장인물이 여럿이어도 그 캐릭터(msg.name)의 말만 찾는다.
+    // 서비스 워커가 "이 대화에서 마지막으로 나온 말이 뭐냐"고 물으면 말한 캐릭터와 함께 돌려준다.
+    // 등장인물이 여럿인 작품에서는 팝업의 얼굴을 마지막에 말한 캐릭터로 맞춘다. msg.name 을 주면 그 캐릭터의 말만 찾는다.
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type !== 'last-message') return false;
       const wanted = clean(String(msg.name ?? ''));
@@ -251,6 +251,7 @@
   // 제타가 화면 아래에 띄우는 안내 창(로그아웃 첫 방문의 "동의하기" 등)이 떠 있으면 버튼이 그 창을 가린다.
   const sheetOpen = () => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '동의하기' && b.offsetParent !== null);
 
+  const DOCK_POLL_MS = 5000;
   let dockPath = null;
   let dockAccount;
 
@@ -264,7 +265,7 @@
       const found = res.result;
       if (!found) dock.remove();
       // 같은 캐릭터가 이미 떠 있으면 펼친 상태를 그대로 둔다.
-      else if (found.plotId !== dock.plotId() || (found.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) dock.show(found);
+      else if (found.plotId !== dock.plotId() || found.name !== dock.name() || (found.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) dock.show(found);
     } catch {
       // 확장과 연결이 끊긴 옛 스크립트는 조용히 넘어간다.
     }
@@ -294,6 +295,17 @@
     watchNavigation();
     reportRoomLinks();
   }, 1000);
+
+  // 대화방에 있다가 다른 탭으로 가거나 창을 가리면 알린다. 서비스 워커가 그때의 마지막 말을 "본 것"으로 적어 두고,
+  // 그 뒤에 온 답장만 새 답장으로 친다.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && inRoom()) send({ type: 'room-left' });
+  });
+
+  // 다른 탭의 대화방에 답장이 왔는지는 물어봐야 안다. 보이는 탭에서만 몇 초마다 다시 묻는다.
+  every(() => {
+    if (!inRoom() && document.visibilityState === 'visible') dockPath = null;
+  }, DOCK_POLL_MS);
 
   // 탭이 보이고 창에 초점이 있을 때만 알린다. 자리를 비웠는지는 iframe 활동과 합쳐 서비스 워커가 판단한다.
   // document.hasFocus() 는 초점이 iframe 안에 있어도 참이다.

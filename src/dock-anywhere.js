@@ -32,7 +32,7 @@
       const res = await chrome.runtime.sendMessage({ type: 'dock-request' });
       if (!res?.ok) return;
       if (!res.result) dock.remove();
-      else if (res.result.plotId !== dock.plotId() || (res.result.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) {
+      else if (res.result.plotId !== dock.plotId() || res.result.name !== dock.name() || (res.result.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) {
         // 다른 사이트에서는 스스로 펼치지 않는다. 보던 화면을 가리지 않게 얼굴만 둔다.
         dock.show({ ...res.result, open: false });
       }
@@ -42,6 +42,8 @@
   }
 
   check();
+  // 제타 대화방에 답장이 왔는지는 물어봐야 안다. 보이는 탭에서만 몇 초마다 다시 묻는다.
+  setInterval(check, 5000);
   // 그사이 다른 캐릭터와 대화했거나 설정을 껐으면 이 탭으로 돌아왔을 때 맞춘다.
   document.addEventListener('visibilitychange', check);
   chrome.storage.onChanged.addListener((changes, area) => {

@@ -59,6 +59,7 @@ const handlers = {
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
   'dock-request': () => dockFor(),
   'open-zeta': (msg) => openZeta(msg.url),
+  'room-left': (_msg, sender) => markChatSeen(sender.tab),
   reply: (msg, sender) => recordReply(msg, sender),
   'dock-image': (msg) => dockImage(msg.url),
   'set-settings': (msg) => setSettings(msg.settings),
@@ -113,7 +114,8 @@ function markFrameActivity(sender) {
 async function recordTick({ seconds, roomId, activeAt }, sender) {
   const now = Date.now();
   if (!isWatching(activeAt, frameActivity.get(sender.tab?.id), now)) return;
-  if (roomId) await clearReplyFor(roomId);
+  // 대화방을 보고 있으니 지금까지 온 말은 본 것이다.
+  if (roomId) await markChatSeen(sender.tab);
   const plotId = await store.update((s) => {
     s.lastSeenAt = now;
     markReturned(s, now);
@@ -206,7 +208,7 @@ async function loadPlot(plotId) {
     if (now - cached.fetchedAt < GONE_RETRY_MS) return cached;
   } else {
     // 첫 장면이나 캐릭터 사진이 없는 옛 캐시는 다시 받는다.
-    const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined && cached?.characterAbout !== undefined;
+    const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined && cached?.characterAbout !== undefined && cached?.characters !== undefined;
     if (complete && now - cached.fetchedAt < PLOT_CACHE_MS) return cached;
   }
   if (now - (plotFailedAt.get(plotId) ?? 0) < PLOT_RETRY_MS) return cached;
@@ -556,22 +558,26 @@ async function dockFor() {
     // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
     const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
-    const reply = await pendingReply(now);
-    // 이 캐릭터의 대화방이 열려 있으면 이 캐릭터가 실제로 한 마지막 말을 보여 준다.
-    const live = await lastChatFromOpenRoom(plot.characterName).catch(() => null);
-    const lastChat = live && state.rooms[live.roomId] === plotId ? live : null;
+    // 이 작품의 대화방이 탭으로 열려 있으면 실제로 마지막에 나온 말을 보여 준다.
+    const lastChat = play.roomId ? await lastChatInRoom(play.roomId).catch(() => null) : null;
+    // 등장인물이 여럿인 작품에서는 마지막에 말한 캐릭터의 얼굴로 바꾼다. 얼굴과 말이 어긋나지 않게 한다.
+    const speakerFace = lastChat?.name ? plot.characters?.find((c) => c.name === lastChat.name) : null;
+    const speakerName = lastChat?.name || text.title;
+    // 대화방을 떠난 뒤에 온 말이면 새 답장이다.
+    const seen = lastChat ? await seenChat(play.roomId) : undefined;
+    const reply = lastChat && seen !== undefined && seen !== lastChat.text ? { name: speakerName, text: lastChat.text, at: textId(lastChat.text) } : null;
     const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
     return {
       plotId,
-      name: text.title,
+      name: speakerName,
       line: lastChat ? lastChat.text : text.message,
       plotName: text.context,
       badge: days ? `${days}일째` : '오늘',
-      imageUrl: plot.characterImageUrl || plot.imageUrl,
+      imageUrl: speakerFace?.imageUrl || plot.characterImageUrl || plot.imageUrl,
       url: play.roomId ? roomUrl(play.roomId) : plotUrl(plotId),
       // 아직 열어 보지 않은 말이 있으면 메신저처럼 얼굴에 1 을 붙인다. 열어 보면 그날은 사라진다.
       // 다른 탭을 보는 사이 이 캐릭터의 대화방에 답장이 와 있으면 말풍선으로 띄운다.
-      ...(reply && (reply.plotId === plotId || !reply.plotId) ? { reply: { name: reply.name, text: reply.text, at: reply.at }, url: roomUrl(reply.roomId), unread: true } : { unread }),
+      ...(reply ? { reply, unread: true } : { unread }),
       // 며칠 쉰 캐릭터는 스스로 펼쳐져 말을 건다. 같은 캐릭터는 하루 한 번, 30분 간격을 지킨다.
       open: days >= IDLE_DAYS && slots.comeback && !slots.resting.has(plotId),
     };
@@ -614,76 +620,72 @@ async function openZeta(url) {
   return true;
 }
 
-// ── 답장 알림 ───────────────────────────────────────
-// 제타에서 메시지를 보내고 다른 탭으로 가 있는 사이 답장이 오면, 지금 보고 있는 탭의 캐릭터 팝업에 말풍선으로 띄운다.
-// 답장 글자는 디스크에 남기지 않는다. 브라우저를 끄면 사라지는 저장소(chrome.storage.session)에 하나만 들고 있다가,
-// 그 대화방으로 돌아가면 지운다. 문구 서버를 포함해 어디로도 보내지 않는다.
+// ── 대화방의 마지막 말과 새 답장 ──────────────────────
+// 제타 대화방이 탭으로 열려 있으면 그 대화에서 마지막으로 나온 말을 캐릭터 팝업에 보여 준다.
+// 그 말이 사용자가 대화방을 떠난 뒤에 온 것이면 새 답장으로 보고, 얼굴 옆에 말풍선과 1 을 띄운다.
+//
+// 대화 글자는 대화방 탭의 콘텐츠 스크립트에 물어서 받는다. 디스크에 남기지 않고 어디로도 보내지 않는다.
+// "어디까지 봤는지"만 브라우저를 끄면 사라지는 저장소(chrome.storage.session)에 대화방마다 하나씩 둔다.
 
-const REPLY_KEY = 'reply';
+const SEEN_KEY = 'chatSeen';
 const REPLY_MAX = 120;
-// 오래된 답장은 띄우지 않는다.
-const REPLY_FRESH_MS = 6 * 60 * 60 * 1000;
+const LAST_MESSAGE_WAIT_MS = 800;
 const ROOM_URL = /^https:\/\/zeta-ai\.io\/[a-z-]+\/rooms\/([0-9a-f-]{36})/i;
 
 // 캐릭터 팝업들이 다시 묻도록 신호를 준다.
 const pingDocks = () => chrome.storage.local.set({ dockPing: Date.now() });
 
-async function recordReply({ text, name }, sender) {
-  const tab = sender.tab;
-  const roomId = tab?.url?.match(ROOM_URL)?.[1]?.toLowerCase();
-  if (!roomId || typeof text !== 'string' || !text.trim()) return;
-  if (!(await store.loadSettings()).enabled) return;
-  // 그 대화방을 보고 있으면 알릴 필요가 없다.
-  if (tab.active) {
-    const win = await chrome.windows.get(tab.windowId).catch(() => null);
-    if (win?.focused) return;
-  }
-  const state = await store.load();
-  await chrome.storage.session.set({
-    [REPLY_KEY]: {
-      roomId,
-      plotId: state.rooms[roomId] ?? null,
-      name: String(name ?? '').slice(0, 20),
-      text: text.slice(0, REPLY_MAX),
-      at: Date.now(),
-    },
-  });
-  await pingDocks();
+// 대화방 탭에 마지막 말을 묻는다. 확장을 새로 고친 뒤 새로 고치지 않은 탭은 답하지 못해 null 이 된다.
+async function askLastMessage(tab) {
+  const found = await Promise.race([
+    chrome.tabs.sendMessage(tab.id, { type: 'last-message' }).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), LAST_MESSAGE_WAIT_MS)),
+  ]);
+  if (!found?.text) return null;
+  return { text: String(found.text).slice(0, REPLY_MAX), name: String(found.name ?? '').slice(0, 20) };
 }
 
-// 제타 대화방이 탭으로 열려 있으면 그 대화에서 이 캐릭터가 마지막으로 한 말을 가져온다. 캐릭터 팝업을 펼쳤을 때 지어낸 대사 대신 보여 준다.
-// 대화방 탭의 콘텐츠 스크립트에 물어서 받고, 어디에도 저장하지 않는다.
-const LAST_MESSAGE_WAIT_MS = 800;
+const roomIdOf = (tab) => tab?.url?.match(ROOM_URL)?.[1]?.toLowerCase() ?? null;
 
-async function lastChatFromOpenRoom(characterName) {
+// 이 대화방이 탭으로 열려 있으면 마지막 말을 가져온다. 같은 대화방이 여러 탭이면 가장 최근에 본 탭을 쓴다.
+async function lastChatInRoom(roomId) {
   const tabs = (await chrome.tabs.query({ url: 'https://zeta-ai.io/*' }))
-    .filter((tab) => ROOM_URL.test(tab.url ?? ''))
-    // 여러 대화방이 열려 있으면 가장 최근에 본 탭을 쓴다.
+    .filter((tab) => roomIdOf(tab) === roomId)
     .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
   for (const tab of tabs) {
-    const found = await Promise.race([
-      // 확장을 새로 고친 뒤 새로 고치지 않은 탭은 답하지 못한다. 그 탭은 건너뛴다.
-      chrome.tabs.sendMessage(tab.id, { type: 'last-message', name: characterName }).catch(() => null),
-      new Promise((resolve) => setTimeout(() => resolve(null), LAST_MESSAGE_WAIT_MS)),
-    ]);
-    if (found?.text) {
-      return { roomId: tab.url.match(ROOM_URL)[1].toLowerCase(), text: String(found.text).slice(0, REPLY_MAX), name: String(found.name ?? '').slice(0, 20) };
-    }
+    const found = await askLastMessage(tab);
+    if (found) return found;
   }
   return null;
 }
 
-async function pendingReply(now) {
-  const { [REPLY_KEY]: reply } = await chrome.storage.session.get(REPLY_KEY);
-  return reply && now - reply.at < REPLY_FRESH_MS ? reply : null;
+// 사용자가 대화방을 보고 있거나 방금 떠났다. 지금의 마지막 말을 "본 것"으로 적는다.
+async function markChatSeen(tab) {
+  const roomId = roomIdOf(tab);
+  if (!roomId) return;
+  const found = await askLastMessage(tab);
+  if (!found) return;
+  const { [SEEN_KEY]: seen = {} } = await chrome.storage.session.get(SEEN_KEY);
+  if (seen[roomId] === found.text) return;
+  await chrome.storage.session.set({ [SEEN_KEY]: { ...seen, [roomId]: found.text } });
+  await pingDocks();
 }
 
-// 답장이 온 대화방으로 돌아가 보고 있으면 읽은 것으로 친다.
-async function clearReplyFor(roomId) {
-  const { [REPLY_KEY]: reply } = await chrome.storage.session.get(REPLY_KEY);
-  if (!reply || reply.roomId !== roomId) return;
-  await chrome.storage.session.remove(REPLY_KEY);
-  await pingDocks();
+async function seenChat(roomId) {
+  const { [SEEN_KEY]: seen = {} } = await chrome.storage.session.get(SEEN_KEY);
+  return seen[roomId];
+}
+
+// 대화 iframe 이 새 답장을 알아챘다. 글자는 받아 두지 않고, 팝업들이 바로 다시 묻게만 한다.
+async function recordReply(_msg, sender) {
+  if (roomIdOf(sender.tab)) await pingDocks();
+}
+
+// 같은 말에는 같은 번호를 준다. 팝업이 새 답장인지 가릴 때 쓴다.
+function textId(text) {
+  let hash = 0;
+  for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) | 0;
+  return Math.abs(hash) + 1;
 }
 
 // ── 캐릭터 버튼 설정 ─────────────────────────────────
