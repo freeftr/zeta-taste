@@ -48,3 +48,12 @@ test('캐릭터 정보는 태그 안에 데이터로만 넣는다', () => {
   assert.ok(message.trim().endsWith('</character>'));
   assert.ok(message.includes('#조선시대 #애정결핍'));
 });
+
+test('캐릭터 설명은 비워 둘 수 있고, 있으면 프롬프트와 캐시 키에 들어간다', () => {
+  assert.equal(RequestSchema.parse(request).plot.about, '');
+  const withAbout = { ...plot, about: '22세 대학생. 다정하고 장난기가 많다.' };
+  assert.ok(RequestSchema.safeParse({ ...request, plot: withAbout }).success);
+  assert.ok(buildUserMessage(withAbout).includes('다정하고 장난기가 많다.'));
+  assert.notEqual(cacheKey(plot), cacheKey(withAbout));
+  assert.ok(!RequestSchema.safeParse({ ...request, plot: { ...plot, about: 'a'.repeat(601) } }).success);
+});

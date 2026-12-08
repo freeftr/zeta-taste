@@ -139,6 +139,7 @@
     @keyframes up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
     [hidden] { display: none !important; }
     .head { display: flex; align-items: center; gap: 10px; }
+    .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: #3e3e42; }
     .who { flex: 1; min-width: 0; }
     .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .badge { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px;
@@ -147,7 +148,7 @@
     .bubble { margin: 12px 0 6px; padding: 10px 12px; border-radius: 4px 12px 12px 12px;
       background: rgba(62,62,66,.84); font-size: 14px; line-height: 1.45; }
     .plot { color: rgba(255,255,255,.5); font-size: 12px; }
-    .go { width: 100%; height: 44px; margin-top: 12px; border: 0; border-radius: 6px;
+    .go { width: 100%; height: 44px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 12px; border: 0; border-radius: 6px;
       background: #6728ff; font-size: 15px; font-weight: 500; cursor: pointer; }
     .recs h2 { margin: 16px 0 4px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.7); }
     .rec { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 10px;
@@ -177,9 +178,9 @@
     root.innerHTML = `<style>${DOCK_STYLE}</style>
       <div class="wrap">
         <div class="panel" hidden>
-          <div class="head"><div class="who"><div class="name"></div><span class="badge"></span></div>
+          <div class="head"><img class="avatar" alt=""><div class="who"><div class="name"></div><span class="badge"></span></div>
             <button class="close" aria-label="접기">✕</button></div>
-          <div class="bubble"></div><div class="plot"></div><button class="go">이어서 대화하기</button>
+          <div class="bubble"></div><div class="plot"></div><button class="go"></button>
           <div class="recs" hidden><h2>이런 작품은 어때요?</h2><div class="list"></div></div>
         </div>
         <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden>1</span></button>
@@ -188,7 +189,9 @@
     $('.face img').src = dock.imageUrl ?? '';
     $('.face').setAttribute('aria-label', `${dock.name}의 메시지 열기`);
     $('.unread').hidden = !dock.unread;
+    $('.avatar').src = dock.imageUrl ?? '';
     $('.name').textContent = dock.name;
+    $('.go').textContent = `${dock.name} 만나러 가기`;
     $('.badge').textContent = dock.badge;
     $('.bubble').textContent = dock.line;
     $('.plot').textContent = dock.plotName ? `「${dock.plotName}」` : '';

@@ -2,7 +2,7 @@
 // 공식 공개 API 가 아니라서 응답 모양이 바뀌면 여기만 고치면 된다.
 
 import { cleanTags, normalizeTag } from './taste.js';
-import { characterTexts, introExcerpt } from './voice.js';
+import { ABOUT_MAX, characterTexts, clipText, introExcerpt } from './voice.js';
 
 const API = 'https://api.zeta-ai.io';
 const WEB = 'https://zeta-ai.io/ko';
@@ -34,6 +34,8 @@ export function normalizePlot(plot) {
     imageUrl: plot.imageUrl,
     // 상대역 캐릭터의 얼굴 사진. 작품 표지가 따로 있는 작품도 캐릭터 얼굴을 보여 주려고 쓴다. 상세 조회에만 있다.
     characterImageUrl: plot.characters?.[0]?.imageUrl ?? null,
+    // 상대역 캐릭터의 설명. 여러 인물이 나오는 작품에서 이 캐릭터의 말투로 문구를 만들 때 쓴다. 상세 조회에만 있다.
+    characterAbout: clipText(String(plot.characters?.[0]?.description ?? '').replace(/\s+/g, ' ').trim(), ABOUT_MAX),
     tags: cleanTags(plot.hashtags, [creator.nickname, creator.username].filter(Boolean)),
     // 한 줄 소개. 말 걸기에서 캐릭터가 존댓말을 쓰는지 판단하는 데 쓴다.
     line: plot.shortDescription ?? '',

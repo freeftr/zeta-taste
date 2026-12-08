@@ -20,7 +20,7 @@ import {
 } from './recommend.js';
 import { calendarDaysSince, daysSince, IDLE_DAYS, nudgeMessage, pickNudge } from './nudge.js';
 import { cardSlots, emptyCards } from './card.js';
-import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
+import { matchesGender, preferredGender, VOICE_SERVER_URL, VOICE_VERSION, voiceRequest } from './voice.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
@@ -202,7 +202,7 @@ async function loadPlot(plotId) {
     if (now - cached.fetchedAt < GONE_RETRY_MS) return cached;
   } else {
     // 첫 장면이나 캐릭터 사진이 없는 옛 캐시는 다시 받는다.
-    const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined;
+    const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined && cached?.characterAbout !== undefined;
     if (complete && now - cached.fetchedAt < PLOT_CACHE_MS) return cached;
   }
   if (now - (plotFailedAt.get(plotId) ?? 0) < PLOT_RETRY_MS) return cached;
@@ -256,7 +256,7 @@ async function ensureVoice(plot) {
   if (!VOICE_SERVER_URL || !plot || plot.gone) return plot;
   const now = Date.now();
   const ttl = plot.voice?.unavailable ? VOICE_UNAVAILABLE_MS : VOICE_CACHE_MS;
-  if (plot.voice && now - plot.voice.fetchedAt < ttl) return plot;
+  if (plot.voice?.v === VOICE_VERSION && now - plot.voice.fetchedAt < ttl) return plot;
   if (now - (plot.voiceFailedAt ?? 0) < VOICE_RETRY_MS) return plot;
   if (voiceInFlight.has(plot.id)) return plot;
   voiceInFlight.add(plot.id);
@@ -269,8 +269,8 @@ async function ensureVoice(plot) {
       body: JSON.stringify(voiceRequest(await clientId(), plot)),
       signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
     });
-    if (res.ok) voice = { ...(await res.json()), fetchedAt: now };
-    else if (res.status === 422) voice = { unavailable: true, fetchedAt: now };
+    if (res.ok) voice = { ...(await res.json()), v: VOICE_VERSION, fetchedAt: now };
+    else if (res.status === 422) voice = { unavailable: true, v: VOICE_VERSION, fetchedAt: now };
   } catch {
     // 아래에서 실패 시각을 남긴다.
   } finally {
@@ -524,6 +524,7 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
 // 그리기는 콘텐츠 스크립트가 한다.
 
 const DOCK_RECS = 5;
+const DOCK_VOICE_WAIT_MS = 2500;
 
 async function dockFor() {
   const state = await store.load();
@@ -535,12 +536,17 @@ async function dockFor() {
     // 지워졌거나 정보를 못 받은 작품은 건너뛰고 그 전에 대화한 캐릭터로 넘어간다.
     const plot = await ensurePlot(plotId);
     if (!plot?.characterName || plot.gone) continue;
-    // 캐릭터 말투 문구는 기다리지 않는다. 얼굴이 바로 떠야 하고, 문구는 받아 두면 다음에 열 때 쓰인다.
-    ensureVoice(plot).catch(() => {});
+    // 캐릭터 말투 문구는 잠깐만 기다린다. 얼굴이 늦게 뜨면 안 되니, 그 안에 못 받으면 기본 문구로 띄우고
+    // 받아 둔 문구는 다음에 열 때 쓴다. 옛 방식으로 만든 문구는 쓰지 않는다.
+    const voiced = await Promise.race([
+      ensureVoice(plot).catch(() => plot),
+      new Promise((resolve) => setTimeout(() => resolve(plot), DOCK_VOICE_WAIT_MS)),
+    ]);
+    const speaker = voiced?.voice?.v === VOICE_VERSION ? voiced : { ...plot, voice: undefined };
 
     const days = daysSince(play.lastAt, now);
     // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
-    const text = nudgeMessage(plot, days, Math.floor(now / DAY));
+    const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
     return {
       plotId,

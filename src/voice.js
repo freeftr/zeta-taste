@@ -4,6 +4,10 @@
 export const VOICE_SERVER_URL = 'https://ai25gilfiqbyypnr4xywcbj7z40xassu.lambda-url.ap-northeast-2.on.aws/';
 
 const INTRO_MAX = 600;
+export const ABOUT_MAX = 600;
+// 문구를 만드는 방식이 바뀌면 올린다. 옛 방식으로 받아 둔 문구를 다시 받게 한다.
+// 2: 캐릭터 설명을 함께 보낸다. 여러 인물이 나오는 작품에서 다른 인물의 말투로 문구가 나오던 문제를 고쳤다.
+export const VOICE_VERSION = 2;
 
 // 글자 수로 자르되 이모지 같은 두 칸짜리 글자가 반으로 잘리지 않게 한다.
 export function clipText(text, max) {
@@ -50,6 +54,7 @@ export function voiceRequest(clientId, plot) {
       tags: plot.tags.slice(0, 10).map((t) => clip(t, 20)),
       line: clip(plot.line, 200),
       intro: clip(plot.intro, INTRO_MAX),
+      about: clip(plot.characterAbout, ABOUT_MAX),
     },
   };
 }

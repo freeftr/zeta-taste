@@ -24,11 +24,12 @@ test('캐릭터가 말한 부분만 뽑고, 대화 예시는 공개된 경우에
 });
 
 test('서버로 보낼 칸을 길이에 맞게 자른다', () => {
-  const plot = { id: 'x', characterName: '이'.repeat(40), name: '작품', tags: Array(12).fill('태그'), line: '', intro: '' };
+  const plot = { id: 'x', characterName: '이'.repeat(40), name: '작품', tags: Array(12).fill('태그'), line: '', intro: '', characterAbout: '설'.repeat(700) };
   const req = voiceRequest('c', plot);
   assert.equal(req.plot.characterName.length, 30);
   assert.equal(req.plot.tags.length, 10);
-  assert.deepEqual(Object.keys(req.plot).sort(), ['characterName', 'id', 'intro', 'line', 'plotName', 'tags']);
+  assert.equal(req.plot.about.length, 600);
+  assert.deepEqual(Object.keys(req.plot).sort(), ['about', 'characterName', 'id', 'intro', 'line', 'plotName', 'tags']);
 });
 
 test('성별을 모르는 캐릭터는 거르지 않는다', () => {
