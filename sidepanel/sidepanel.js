@@ -1,8 +1,9 @@
 // 사이드 패널. 저장된 상태를 읽어 탭 네 개를 그린다. 계산은 src/ 의 순수 함수에 맡긴다.
 
 import * as store from '../src/store.js';
-import { computeTaste, describeType } from '../src/taste.js';
+import { computeTaste, describeType, tagLabel } from '../src/taste.js';
 import { calendarDaysSince, daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
+import { drawShareCard } from './share-card.js';
 
 const view = document.getElementById('view');
 let currentTab = 'ranking';
@@ -49,8 +50,7 @@ function formatAgo(ts) {
 
 const empty = (text) => el('p', { className: 'empty' }, text);
 
-// 제타 태그는 소문자로 맞춰 저장한다. 화면에는 hl, bl 같은 짧은 영문 태그만 대문자로 보여 준다.
-const displayTag = (tag) => `#${/^[a-z]{1,3}$/.test(tag) ? tag.toUpperCase() : tag}`;
+const displayTag = (tag) => `#${tagLabel(tag)}`;
 
 // 누르면 하던 대화방으로 돌아가는 카드에 붙이는 설정
 const openPlay = (state, plotId) => (state.plots[plotId]?.gone ? undefined : () => send('open-play', { plotId }));
@@ -177,6 +177,82 @@ function renderRanking(state) {
 
 // ── 탭: 취향 ─────────────────────────────────────────
 
+// 만든 공유 카드. 대화 중에는 화면이 15초마다 다시 그려지므로 탭을 다시 그려도 남게 모듈에 둔다.
+let shareCard = null; // { url, blob }
+let shareMessage = '';
+
+function clearShareCard() {
+  if (shareCard) URL.revokeObjectURL(shareCard.url);
+  shareCard = null;
+  shareMessage = '';
+}
+
+// 공유 카드 구역: 만들기 버튼, 만든 카드 미리보기, 저장과 복사
+function shareSection(state, type) {
+  const plays = Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.seconds - a.seconds);
+  // 가장 오래 함께한 캐릭터. 지워진 작품이나 정보를 못 받은 작품은 건너뛴다.
+  const top = plays.find(([id]) => state.plots[id]?.characterName && !state.plots[id].gone);
+
+  const make = el('button', {
+    className: 'button primary',
+    textContent: shareCard ? '카드 다시 만들기' : '공유 카드 만들기',
+    onclick: async () => {
+      make.disabled = true;
+      make.textContent = '만드는 중...';
+      clearShareCard();
+      try {
+        const plot = top && state.plots[top[0]];
+        const blob = await drawShareCard({
+          type,
+          tags: type.top.map((t) => ({ label: displayTag(t.tag), share: t.share })),
+          character: plot && {
+            name: plot.characterName,
+            imageUrl: plot.characterImageUrl || plot.imageUrl,
+            duration: formatDuration(top[1].seconds),
+          },
+        });
+        shareCard = { blob, url: URL.createObjectURL(blob) };
+      } catch (error) {
+        shareMessage = `카드를 만들지 못했어요. ${error?.message ?? ''}`;
+      }
+      render();
+    },
+  });
+
+  const note = el('p', { className: 'muted note' }, shareMessage);
+  const say = (text) => {
+    shareMessage = text;
+    note.textContent = text;
+  };
+
+  return [
+    el('div', { className: 'actions' }, make),
+    shareCard && el('img', { className: 'share-card', src: shareCard.url, alt: `${type.name} 공유 카드` }),
+    shareCard &&
+      el(
+        'div',
+        { className: 'actions' },
+        el('a', { className: 'button link', href: shareCard.url, download: 'zeta-mbti.png', onclick: () => say('이미지를 저장했어요.') }, '이미지 저장'),
+        el(
+          'button',
+          {
+            className: 'button',
+            onclick: async () => {
+              try {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareCard.blob })]);
+                say('복사했어요. 메신저에 붙여 넣어 보세요.');
+              } catch {
+                say('복사하지 못했어요. 이미지 저장을 써 주세요.');
+              }
+            },
+          },
+          '이미지 복사',
+        ),
+      ),
+    note,
+  ];
+}
+
 function renderTaste(state) {
   const taste = computeTaste(store.resolvedPlays(state), state.plots, store.tagCountMap(state));
   const type = describeType(taste);
@@ -199,6 +275,7 @@ function renderTaste(state) {
         el('div', { className: 'track' }, el('div', { className: 'fill', style: `width:${Math.round(t.share * 100)}%` })),
       ),
     ),
+    shareSection(state, type),
   ];
 }
 
@@ -301,7 +378,7 @@ function dockSettings(settings) {
     }),
     switchRow({
       title: '다른 사이트에서도 보기',
-      note: '아직 읽지 않은 말이 있을 때만 떠요. 켜면 크롬이 모든 사이트에 대한 권한을 물어봐요. 버튼을 그리는 데만 쓰고 페이지 내용은 읽지 않아요.',
+      note: '어느 사이트에서든 오른쪽 아래에 얼굴이 떠요. 켜면 크롬이 모든 사이트에 대한 권한을 물어봐요. 버튼을 그리는 데만 쓰고 페이지 내용은 읽지 않아요.',
       checked: settings.dock && settings.anywhere,
       disabled: !settings.dock,
       onchange: async (on) => {
@@ -314,7 +391,6 @@ function dockSettings(settings) {
         }
         await send('set-settings', { settings: { anywhere: on } });
         if (!on) await chrome.permissions.remove(ALL_SITES).catch(() => false);
-        else settingsMessage = '이미 열려 있는 탭은 새로 고쳐야 보여요.';
         render();
       },
     }),
@@ -473,6 +549,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     failedPlots.clear();
     resetArmedAt = 0;
     previewMessage = '';
+    clearShareCard();
     render();
     return;
   }

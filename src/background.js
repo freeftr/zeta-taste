@@ -554,8 +554,6 @@ async function dockFor({ anywhere = false } = {}) {
     const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
     const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
-    // 다른 사이트에서는 아직 읽지 않은 말이 있을 때만 띄운다. 보던 화면에 얼굴이 내내 떠 있으면 거슬린다.
-    if (anywhere && !unread) return null;
     return {
       plotId,
       name: text.title,
@@ -614,6 +612,7 @@ async function syncAnywhere() {
   const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [ANYWHERE_SCRIPT] })).length > 0;
   const wanted = settings.dock && settings.anywhere && allowed;
   if (wanted && !registered) {
+    await injectIntoOpenTabs();
     await chrome.scripting.registerContentScripts([
       {
         id: ANYWHERE_SCRIPT,
@@ -631,6 +630,19 @@ async function syncAnywhere() {
   if (settings.anywhere && !allowed) await store.saveSettings({ anywhere: false });
 }
 
+// 등록한 스크립트는 새로 여는 페이지부터 실린다. 설정을 켠 순간 이미 열려 있던 탭에도 바로 보이게 직접 싣는다.
+async function injectIntoOpenTabs() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  await Promise.all(
+    tabs
+      .filter((tab) => tab.id != null && !/^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(tab.url ?? ''))
+      .map((tab) =>
+        // 크롬 웹 스토어처럼 확장이 들어갈 수 없는 페이지는 실패한다. 그 탭만 건너뛴다.
+        chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/dock.js', 'src/dock-anywhere.js'] }).catch(() => {}),
+      ),
+  );
+}
+
 async function setSettings(patch) {
   const next = {};
   if (typeof patch?.dock === 'boolean') next.dock = patch.dock;
@@ -642,6 +654,11 @@ async function setSettings(patch) {
 
 // 브라우저 설정에서 권한을 거둬 가거나 서비스 워커가 다시 뜨면 등록 상태를 맞춘다.
 chrome.permissions.onRemoved.addListener(() => syncAnywhere().catch(() => {}));
+// 확장을 새로 고치거나 업데이트하면 열려 있던 탭의 옛 스크립트는 연결이 끊긴다. 새 스크립트를 다시 싣는다.
+chrome.runtime.onInstalled.addListener(async () => {
+  const settings = await store.loadSettings();
+  if (settings.dock && settings.anywhere && (await chrome.permissions.contains(ALL_SITES))) await injectIntoOpenTabs().catch(() => {});
+});
 syncAnywhere().catch(() => {});
 
 // 펼쳤을 때 아래에 보여 줄 추천 작품. 이미 대화한 작품과 지워진 작품은 뺀다.

@@ -444,3 +444,18 @@ button.card:hover {
   opacity: 0.5;
   cursor: default;
 }
+
+/* 공유 카드 미리보기 */
+.share-card {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  border-radius: var(--radius);
+}
+
+/* 버튼 모양의 링크 */
+.button.link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}

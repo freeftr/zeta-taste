@@ -1,12 +1,13 @@
 // 제타가 아닌 사이트에서 캐릭터 버튼을 띄운다. 사용자가 사이드 패널의 설정에서 "다른 사이트에서도 보기"를 켜고
 // 브라우저 권한을 허락했을 때만 실린다. 페이지 내용은 읽지 않고, 버튼 하나만 그린다.
-//
-// 제타 안에서는 얼굴이 항상 떠 있지만, 여기서는 아직 읽지 않은 말이 있을 때만 띄운다.
-// 열어 보거나 닫으면 그날은 다른 사이트에서 사라진다.
+// 제타 안에서와 같이 얼굴이 항상 떠 있다. 다만 스스로 펼쳐지지는 않는다.
 
 (() => {
   // 광고 같은 안쪽 프레임에는 그리지 않는다.
   if (window.top !== window) return;
+  // 설정을 켤 때 열려 있던 탭에는 직접 싣는다. 같은 페이지에 두 번 실리지 않게 한다.
+  if (window.__zetaMbtiDock) return;
+  window.__zetaMbtiDock = true;
 
   function send(message) {
     try {
@@ -25,7 +26,6 @@
     },
     anchor: 'right: 20px; bottom: 20px;',
     visible: () => document.visibilityState === 'visible',
-    onClose: () => dock.remove(),
   });
 
   async function check() {
@@ -34,10 +34,8 @@
       if (!chrome.runtime?.id) return;
       const res = await chrome.runtime.sendMessage({ type: 'dock-request', anywhere: true });
       if (!res?.ok) return;
-      // 펼쳐서 읽는 중이면 그대로 둔다. 읽음 처리가 되면서 서비스 워커가 "띄울 것 없음"으로 답하기 때문이다.
-      if (!res.result) {
-        if (!dock.isOpen()) dock.remove();
-      } else if (res.result.plotId !== dock.plotId() || !dock.exists()) {
+      if (!res.result) dock.remove();
+      else if (res.result.plotId !== dock.plotId() || !dock.exists()) {
         // 다른 사이트에서는 스스로 펼치지 않는다. 보던 화면을 가리지 않게 얼굴만 둔다.
         dock.show({ ...res.result, open: false });
       }
@@ -47,7 +45,7 @@
   }
 
   check();
-  // 다른 탭에서 이미 읽었거나 설정을 껐으면 이 탭으로 돌아왔을 때 지운다.
+  // 그사이 다른 캐릭터와 대화했거나 설정을 껐으면 이 탭으로 돌아왔을 때 맞춘다.
   document.addEventListener('visibilitychange', check);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.settings || changes.account)) check();

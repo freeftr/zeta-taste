@@ -62,10 +62,13 @@ export function computeTaste(plays, plots, tagCounts = {}) {
     .sort((a, b) => b.score - a.score);
 }
 
+// 태그는 소문자로 맞춰 저장한다. 화면에는 hl, bl 같은 짧은 영문 태그만 대문자로 보여 준다.
+export const tagLabel = (tag) => (/^[a-z]{1,3}$/.test(tag) ? tag.toUpperCase() : tag);
+
 export function describeType(taste) {
   if (!taste.length) return null;
   const [first, second] = taste;
-  const name = second ? `${first.tag} ${second.tag}파` : `${first.tag}파`;
+  const name = second ? `${tagLabel(first.tag)} ${tagLabel(second.tag)}파` : `${tagLabel(first.tag)}파`;
   const focus = first.share >= 0.4 ? '한 우물형' : first.share >= 0.2 ? '확고한 취향형' : '탐험가형';
   return { name, focus, top: taste.slice(0, 5) };
 }
