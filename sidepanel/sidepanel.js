@@ -367,7 +367,7 @@ const ALL_SITES = { origins: ['<all_urls>'] };
 let settingsMessage = '';
 
 // 제타 화면 오른쪽 아래에 떠 있는 캐릭터 버튼을 끄고 켠다.
-function dockSettings(settings) {
+function dockSettings(settings, fileAccess) {
   return [
     el('h2', {}, '캐릭터 버튼'),
     switchRow({
@@ -395,6 +395,10 @@ function dockSettings(settings) {
       },
     }),
     settingsMessage ? el('p', { className: 'muted note' }, settingsMessage) : null,
+    // 내 컴퓨터의 파일을 연 탭은 크롬에서 따로 허락해야 한다. 확장이 대신 켤 수 없어 방법만 알려 준다.
+    settings.dock && settings.anywhere && !fileAccess
+      ? el('p', { className: 'muted note' }, '내 컴퓨터의 HTML 파일을 연 탭에서도 보려면 chrome://extensions 에서 나의 Zeta MBTI의 세부정보를 열고 "파일 URL에 대한 액세스 허용"을 켜 주세요. 새 탭과 크롬 설정 화면에는 띄울 수 없어요.')
+      : null,
   ];
 }
 
@@ -405,6 +409,7 @@ let previewMessage = '';
 async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
   const settings = await store.loadSettings();
+  const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
   const now = Date.now();
   const plays = store.resolvedPlays(state);
 
@@ -452,7 +457,7 @@ async function renderNudge(state) {
   });
 
   return [
-    dockSettings(settings),
+    dockSettings(settings, fileAccess),
 
     el('h2', {}, '알림 상태'),
     notificationStatus(level),

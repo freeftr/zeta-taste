@@ -605,6 +605,9 @@ async function openZeta(url) {
 
 const ANYWHERE_SCRIPT = 'dock-anywhere';
 const ALL_SITES = { origins: ['<all_urls>'] };
+// 웹 사이트와 내 컴퓨터의 파일(file://). 파일은 사용자가 확장 세부정보에서 "파일 URL에 대한 액세스 허용"을 켜야 실린다.
+// 새 탭, chrome:// 화면, 크롬 웹 스토어에는 크롬이 어떤 확장도 들여보내지 않는다.
+const ANYWHERE_MATCHES = ['http://*/*', 'https://*/*', 'file:///*'];
 
 async function syncAnywhere() {
   const settings = await store.loadSettings();
@@ -616,13 +619,16 @@ async function syncAnywhere() {
     await chrome.scripting.registerContentScripts([
       {
         id: ANYWHERE_SCRIPT,
-        matches: ['http://*/*', 'https://*/*'],
+        matches: ANYWHERE_MATCHES,
         // 제타에는 content.js 가 이미 그린다.
         excludeMatches: ['https://zeta-ai.io/*', 'https://frame.pingpong.ai/*'],
         js: ['src/dock.js', 'src/dock-anywhere.js'],
         runAt: 'document_idle',
       },
     ]);
+  } else if (wanted && registered) {
+    // 옛 버전이 등록해 둔 주소 범위를 지금 것으로 맞춘다.
+    await chrome.scripting.updateContentScripts([{ id: ANYWHERE_SCRIPT, matches: ANYWHERE_MATCHES }]);
   } else if (!wanted && registered) {
     await chrome.scripting.unregisterContentScripts({ ids: [ANYWHERE_SCRIPT] });
   }
@@ -632,7 +638,7 @@ async function syncAnywhere() {
 
 // 등록한 스크립트는 새로 여는 페이지부터 실린다. 설정을 켠 순간 이미 열려 있던 탭에도 바로 보이게 직접 싣는다.
 async function injectIntoOpenTabs() {
-  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  const tabs = await chrome.tabs.query({ url: ANYWHERE_MATCHES });
   await Promise.all(
     tabs
       .filter((tab) => tab.id != null && !/^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(tab.url ?? ''))
