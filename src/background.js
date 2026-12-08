@@ -557,15 +557,14 @@ async function dockFor() {
     const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
     const reply = await pendingReply(now);
-    // 이 캐릭터의 대화방이 열려 있으면 실제 마지막 말을 보여 준다.
-    const live = await lastChatFromOpenRoom().catch(() => null);
+    // 이 캐릭터의 대화방이 열려 있으면 이 캐릭터가 실제로 한 마지막 말을 보여 준다.
+    const live = await lastChatFromOpenRoom(plot.characterName).catch(() => null);
     const lastChat = live && state.rooms[live.roomId] === plotId ? live : null;
     const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
     return {
       plotId,
       name: text.title,
-      // 말한 캐릭터가 얼굴의 캐릭터와 다르면(등장인물이 여럿인 작품) 누가 한 말인지 붙인다.
-      line: lastChat ? (lastChat.name && lastChat.name !== text.title ? `${lastChat.name}: ${lastChat.text}` : lastChat.text) : text.message,
+      line: lastChat ? lastChat.text : text.message,
       plotName: text.context,
       badge: days ? `${days}일째` : '오늘',
       imageUrl: plot.characterImageUrl || plot.imageUrl,
@@ -652,11 +651,11 @@ async function recordReply({ text, name }, sender) {
   await pingDocks();
 }
 
-// 제타 대화방이 탭으로 열려 있으면 그 대화의 마지막 말을 가져온다. 캐릭터 팝업을 펼쳤을 때 지어낸 대사 대신 보여 준다.
+// 제타 대화방이 탭으로 열려 있으면 그 대화에서 이 캐릭터가 마지막으로 한 말을 가져온다. 캐릭터 팝업을 펼쳤을 때 지어낸 대사 대신 보여 준다.
 // 대화방 탭의 콘텐츠 스크립트에 물어서 받고, 어디에도 저장하지 않는다.
 const LAST_MESSAGE_WAIT_MS = 800;
 
-async function lastChatFromOpenRoom() {
+async function lastChatFromOpenRoom(characterName) {
   const tabs = (await chrome.tabs.query({ url: 'https://zeta-ai.io/*' }))
     .filter((tab) => ROOM_URL.test(tab.url ?? ''))
     // 여러 대화방이 열려 있으면 가장 최근에 본 탭을 쓴다.
@@ -664,7 +663,7 @@ async function lastChatFromOpenRoom() {
   for (const tab of tabs) {
     const found = await Promise.race([
       // 확장을 새로 고친 뒤 새로 고치지 않은 탭은 답하지 못한다. 그 탭은 건너뛴다.
-      chrome.tabs.sendMessage(tab.id, { type: 'last-message' }).catch(() => null),
+      chrome.tabs.sendMessage(tab.id, { type: 'last-message', name: characterName }).catch(() => null),
       new Promise((resolve) => setTimeout(() => resolve(null), LAST_MESSAGE_WAIT_MS)),
     ]);
     if (found?.text) {

@@ -85,32 +85,58 @@
     }
 
     // 캐릭터가 한 말의 앞부분과 말한 캐릭터의 이름을 뽑는다. 글자가 없으면 null.
-    function readMessage(item) {
-      const chats = [...item.querySelectorAll('.chat')];
-      // 해설보다 캐릭터의 대사를 먼저 보여 준다.
-      const speech = chats.find((c) => c.classList.contains('text-white')) ?? chats[0];
-      if (!speech) return null;
-      // 대사 칸 안에도 기울인 글자로 된 행동 묘사가 섞여 있다. 묘사는 빼고 실제로 한 말만 모은다.
-      const spoken = [...speech.childNodes]
+    const clean = (value) => value.replace(/\s+/g, ' ').trim();
+
+    // 대사 칸 하나에서 실제로 한 말만 뽑는다.
+    // 대사 칸 안에도 기울인 글자로 된 행동 묘사가 섞여 있다. 묘사는 빼고, 말이 없고 묘사뿐이면 묘사를 쓴다.
+    function spokenText(chat) {
+      const spoken = [...chat.childNodes]
         .filter((node) => node.nodeType === Node.TEXT_NODE || (node.nodeType === Node.ELEMENT_NODE && getComputedStyle(node).fontStyle !== 'italic'))
         .map((node) => node.textContent)
         .join(' ');
-      const clean = (value) => value.replace(/\s+/g, ' ').trim();
-      // 말이 없고 묘사뿐이면 묘사를 보여 준다.
-      const text = clean(spoken) || clean(speech.textContent);
-      if (!text) return null;
-      const name = item.querySelector('span[class*="caption1"]')?.textContent.trim() ?? '';
-      return { text: text.slice(0, REPLY_MAX), name: name.length <= 20 ? name : '' };
+      return (clean(spoken) || clean(chat.textContent)).slice(0, REPLY_MAX);
     }
 
-    // 캐릭터 팝업을 열면 서비스 워커가 "지금 대화의 마지막 말이 뭐냐"고 묻는다. 캐릭터가 한 마지막 말을 돌려준다.
+    // 대사 칸에서 위로 올라가며 처음 만나는 이름표가 말한 캐릭터다. 한 메시지 안에 여러 캐릭터의 말이 차례로 들어 있다.
+    function speakerOf(chat, item) {
+      for (let node = chat.parentElement; node && node !== item.parentElement; node = node.parentElement) {
+        const label = node.querySelector('span[class*="caption1"]');
+        if (label) {
+          const name = label.textContent.trim();
+          return name.length <= 20 ? name : '';
+        }
+      }
+      return '';
+    }
+
+    // 한 메시지에 든 캐릭터들의 말을 나온 순서대로 돌려준다. 회색 글자인 해설은 뺀다.
+    function speeches(item) {
+      return [...item.querySelectorAll('.chat.text-white')]
+        .map((chat) => ({ name: speakerOf(chat, item), text: spokenText(chat) }))
+        .filter((speech) => speech.text);
+    }
+
+    // 새 답장을 알릴 때 쓴다. 메시지에서 처음 나온 말, 말이 없으면 해설을 돌려준다.
+    function readMessage(item) {
+      const first = speeches(item)[0];
+      if (first) return first;
+      const narration = item.querySelector('.chat');
+      const text = narration ? clean(narration.textContent).slice(0, REPLY_MAX) : '';
+      return text ? { name: '', text } : null;
+    }
+
+    // 캐릭터 팝업을 열면 서비스 워커가 "이 캐릭터가 마지막으로 한 말이 뭐냐"고 묻는다.
+    // 팝업의 얼굴과 말이 어긋나지 않게, 등장인물이 여럿이어도 그 캐릭터(msg.name)의 말만 찾는다.
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type !== 'last-message') return false;
+      const wanted = clean(String(msg.name ?? ''));
       const items = [...document.querySelectorAll('[role="log"] [data-index]')]
         .filter((item) => !item.querySelector('.ml-auto .chat'))
         .sort((a, b) => Number(b.dataset.index) - Number(a.dataset.index));
       for (const item of items) {
-        const found = readMessage(item);
+        const found = speeches(item)
+          .reverse()
+          .find((speech) => !wanted || speech.name === wanted);
         if (found) {
           sendResponse(found);
           return false;
