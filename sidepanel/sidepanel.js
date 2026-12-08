@@ -345,11 +345,11 @@ async function renderNudge(state) {
   const armed = Date.now() - resetArmedAt < RESET_CONFIRM_MS;
   const resetButton = el('button', {
     className: 'button danger',
-    textContent: armed ? '한 번 더 누르면 지워져요' : '기록 지우기',
+    textContent: armed ? '한 번 더 누르면 초기화돼요' : 'MBTI 초기화',
     onclick: async () => {
       if (Date.now() - resetArmedAt >= RESET_CONFIRM_MS) {
         resetArmedAt = Date.now();
-        resetButton.textContent = '한 번 더 누르면 지워져요';
+        resetButton.textContent = '한 번 더 누르면 초기화돼요';
         setTimeout(() => currentTab === 'nudge' && render(), RESET_CONFIRM_MS);
         return;
       }
@@ -408,8 +408,8 @@ async function renderNudge(state) {
     el(
       'section',
       { className: 'manage' },
-      el('h2', {}, '기록 관리'),
-      el('p', { className: 'muted' }, '머문 시간, 취향, 추천과 알림 기록이 모두 지워지고 되돌릴 수 없어요. 기록은 이 브라우저에만 저장돼요.'),
+      el('h2', {}, 'MBTI 초기화'),
+      el('p', { className: 'muted' }, '머문 시간, 순위, Zeta MBTI, 추천과 알림 기록을 모두 지우고 처음부터 다시 쌓아요. 되돌릴 수 없어요.'),
       el('div', { className: 'actions' }, resetButton),
     ),
   ];

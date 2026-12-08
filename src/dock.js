@@ -21,7 +21,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     button { font: inherit; color: inherit; }
     .face { position: relative; display: block; width: 60px; height: 60px; margin-left: auto; padding: 0; border: 0;
       border-radius: 50%; background: transparent; cursor: pointer; }
-    .face img { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; object-fit: cover;
+    .face img, .face canvas { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; object-fit: cover;
       background: #3e3e42; border: 2px solid #6728ff; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
     /* 메신저의 안 읽은 메시지 표시처럼 얼굴 왼쪽 위에 붙인다 */
     .unread { position: absolute; top: -4px; left: -4px; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px;
@@ -47,7 +47,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     .rec { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 10px;
       background: transparent; text-align: left; cursor: pointer; }
     .rec:hover { background: rgba(62,62,66,.6); }
-    .rec img { flex: none; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #3e3e42; }
+    .rec img, .rec canvas { flex: none; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #3e3e42; }
     .rec .text { min-width: 0; }
     .rec .title, .rec .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .rec .title { font-size: 14px; font-weight: 500; }
@@ -63,6 +63,32 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     dockPlotId = null;
     isOpen = () => false;
   };
+
+  // 보안 정책으로 바깥 그림을 막는 사이트가 있다(img-src). 그런 곳에서는 <img> 가 제타 사진을 못 불러온다.
+  // 그때는 서비스 워커가 사진을 받아 작게 줄여 보내 주고, 여기서는 캔버스에 그린다. 캔버스는 그 정책에 걸리지 않는다.
+  function setImage(img, url) {
+    if (!url) return;
+    img.addEventListener('error', () => drawOnCanvas(img, url), { once: true });
+    img.src = url;
+  }
+
+  async function drawOnCanvas(img, url) {
+    try {
+      if (!chrome.runtime?.id) return;
+      const res = await chrome.runtime.sendMessage({ type: 'dock-image', url });
+      if (!res?.ok || !res.result) return;
+      const bytes = Uint8Array.from(atob(res.result), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.className = img.className;
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      img.replaceWith(canvas);
+    } catch {
+      // 사진을 못 그리면 빈 동그라미로 둔다.
+    }
+  }
 
   function showDock(dock) {
     removeDock();
@@ -81,12 +107,10 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
         <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden>1</span></button>
       </div>`;
     const $ = (sel) => root.querySelector(sel);
-    $('.face img').src = dock.imageUrl ?? '';
-    // 사진을 막는 사이트에서는 깨진 그림 대신 보라색 동그라미만 남긴다.
-    for (const img of [$('.face img'), $('.avatar')]) img.addEventListener('error', () => (img.style.visibility = 'hidden'));
+    setImage($('.face img'), dock.imageUrl);
     $('.face').setAttribute('aria-label', `${dock.name}의 메시지 열기`);
     $('.unread').hidden = !dock.unread;
-    $('.avatar').src = dock.imageUrl ?? '';
+    setImage($('.avatar'), dock.imageUrl);
     $('.name').textContent = dock.name;
     $('.go').textContent = `${dock.name} 만나러 가기`;
     $('.badge').textContent = dock.badge;
@@ -109,7 +133,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
         row.className = 'rec';
         const img = document.createElement('img');
         img.alt = '';
-        img.src = rec.imageUrl ?? '';
+        setImage(img, rec.imageUrl);
         const text = document.createElement('div');
         text.className = 'text';
         const title = document.createElement('div');

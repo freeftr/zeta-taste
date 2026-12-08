@@ -60,6 +60,7 @@ const handlers = {
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
   'dock-request': (msg) => dockFor({ anywhere: msg.anywhere === true }),
   'open-zeta': (msg) => openZeta(msg.url),
+  'dock-image': (msg) => dockImage(msg.url),
   'set-settings': (msg) => setSettings(msg.settings),
   'dock-recs': () => dockRecs(),
   'dock-read': (msg) => markDockRead(msg.plotId),
@@ -570,6 +571,27 @@ async function dockFor({ anywhere = false } = {}) {
     };
   }
   return null;
+}
+
+// 바깥 그림을 막는 사이트에서는 캐릭터 버튼이 제타 사진을 직접 못 불러온다.
+// 여기서 대신 받아 작은 정사각형으로 줄여 base64 로 돌려준다. 제타 이미지 주소만 받는다.
+const DOCK_IMAGE_SIZE = 160;
+
+async function dockImage(url) {
+  if (typeof url !== 'string' || !url.startsWith('https://image.zeta-ai.io/')) return null;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) return null;
+  const bitmap = await createImageBitmap(await res.blob());
+  // 가운데를 기준으로 정사각형에 꽉 채운다(object-fit: cover 와 같다).
+  const scale = Math.max(DOCK_IMAGE_SIZE / bitmap.width, DOCK_IMAGE_SIZE / bitmap.height);
+  const width = bitmap.width * scale;
+  const height = bitmap.height * scale;
+  const canvas = new OffscreenCanvas(DOCK_IMAGE_SIZE, DOCK_IMAGE_SIZE);
+  canvas.getContext('2d').drawImage(bitmap, (DOCK_IMAGE_SIZE - width) / 2, (DOCK_IMAGE_SIZE - height) / 2, width, height);
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  let binary = '';
+  for (const byte of new Uint8Array(await blob.arrayBuffer())) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 // 다른 사이트에 떠 있는 버튼에서 제타를 새 탭으로 연다. 제타 주소만 연다.
