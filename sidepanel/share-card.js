@@ -4,7 +4,7 @@
 const W = 1080;
 // 즐겨 본 작품 줄이 있으면 그만큼 길어진다.
 const BASE_H = 1350;
-const WORKS_H = 330;
+const WORKS_H = 270;
 const FONT = "'Pretendard Variable', 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif";
 const PRIMARY = '#6728ff';
 
@@ -193,11 +193,6 @@ export async function drawShareCard({ type, tags, character, works = [] }) {
       ctx.fillText(clip(ctx, work.name, size), x + size / 2, coverY + size + 36);
     });
   }
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,255,255,0.4)';
-  ctx.font = font(500, 26);
-  ctx.fillText('제타에서 머문 시간으로 알아본 내 취향', W / 2, H - 48);
 
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }

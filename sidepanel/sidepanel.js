@@ -180,14 +180,17 @@ function renderRanking(state) {
 // 만든 공유 카드. 대화 중에는 화면이 15초마다 다시 그려지므로 탭을 다시 그려도 남게 모듈에 둔다.
 let shareCard = null; // { url, blob }
 let shareMessage = '';
+let shareTargets = false; // 공유 창이 없을 때 올릴 곳 버튼을 보여 줄지
+const SHARE_TEXT = '나의 Zeta MBTI';
 
 function clearShareCard() {
   if (shareCard) URL.revokeObjectURL(shareCard.url);
   shareCard = null;
   shareMessage = '';
+  shareTargets = false;
 }
 
-// 공유 카드 구역: 만들기 버튼, 만든 카드 미리보기, 저장과 복사
+// 공유 카드 구역: 만들기 버튼, 만든 카드 미리보기, 공유하기와 이미지 저장
 function shareSection(state, type) {
   const plays = Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.seconds - a.seconds);
   // 가장 오래 함께한 캐릭터. 지워진 작품이나 정보를 못 받은 작품은 건너뛴다.
@@ -231,29 +234,67 @@ function shareSection(state, type) {
     note.textContent = text;
   };
 
+  // 이미지를 클립보드에 넣는다. 공유 창이 없는 환경에서 붙여 넣어 올릴 수 있게 한다.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareCard.blob })]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // 공유하기: 이미지를 복사해 두고 올릴 곳을 고르게 한다.
+  // 웹에서는 카카오톡, X, 인스타그램에 이미지를 바로 실어 보낼 방법이 없어서, 복사해 둔 이미지를 붙여 넣게 한다.
+  const share = async () => {
+    shareTargets = true;
+    shareMessage = (await copy())
+      ? '이미지를 복사했어요. 올릴 곳을 고르고 붙여 넣어 주세요.'
+      : '이미지를 복사하지 못했어요. 이미지 저장을 눌러 파일로 올려 주세요.';
+    render();
+  };
+
+  // 운영체제의 공유 창(에어드롭, 메시지, 메일 등). 지원하는 환경에서만 버튼을 보여 준다.
+  const file = shareCard && new File([shareCard.blob], 'zeta-mbti.png', { type: 'image/png' });
+  const canSystemShare = Boolean(file && navigator.canShare?.({ files: [file] }));
+  const systemShare = async () => {
+    try {
+      await navigator.share({ files: [file], title: SHARE_TEXT });
+    } catch (error) {
+      if (error?.name !== 'AbortError') say('공유 창을 열지 못했어요. 이미지 저장을 써 주세요.');
+    }
+  };
+
+  const target = (label, url, hint) =>
+    el('button', {
+      className: 'button small',
+      textContent: label,
+      onclick: async () => {
+        const copied = await copy();
+        if (url) chrome.tabs.create({ url });
+        say(copied ? hint : '이미지를 복사하지 못했어요. 이미지 저장을 눌러 파일로 올려 주세요.');
+      },
+    });
+
   return [
     el('div', { className: 'actions' }, make),
     shareCard && el('img', { className: 'share-card', src: shareCard.url, alt: `${type.name} 공유 카드` }),
     shareCard &&
       el(
         'div',
-        { className: 'actions' },
+        { className: 'actions share-main' },
+        el('button', { className: 'button primary', onclick: share }, '공유하기'),
         el('a', { className: 'button link', href: shareCard.url, download: 'zeta-mbti.png', onclick: () => say('이미지를 저장했어요.') }, '이미지 저장'),
-        el(
-          'button',
-          {
-            className: 'button',
-            onclick: async () => {
-              try {
-                await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareCard.blob })]);
-                say('복사했어요. 메신저에 붙여 넣어 보세요.');
-              } catch {
-                say('복사하지 못했어요. 이미지 저장을 써 주세요.');
-              }
-            },
-          },
-          '이미지 복사',
-        ),
+      ),
+    shareCard &&
+      shareTargets &&
+      el(
+        'div',
+        { className: 'actions share-targets' },
+        target('카카오톡', null, '복사했어요. 카카오톡 대화창에 붙여 넣어 주세요.'),
+        target('X', `https://x.com/intent/post?text=${encodeURIComponent(SHARE_TEXT)}`, '복사했어요. X 글쓰기 창에 붙여 넣어 주세요.'),
+        target('인스타그램', 'https://www.instagram.com/', '인스타 스토리는 휴대폰에서만 올릴 수 있어요. 이미지 저장으로 받아 휴대폰에서 올려 주세요.'),
+        canSystemShare && el('button', { className: 'button small', onclick: systemShare }, '다른 앱'),
       ),
     note,
   ];
