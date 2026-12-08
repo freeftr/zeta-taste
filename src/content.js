@@ -1,5 +1,6 @@
-// 제타 페이지에 들어가는 스크립트. "대화방을 실제로 보고 있는 시간"을 재고, 다른 탭을 보는 사이 온 답장을 알린다.
-// 대화 내용 중 읽는 것은 방금 도착한 캐릭터 답장의 앞부분뿐이다. 캐릭터 팝업의 말풍선에 띄우는 데만 쓰고 저장하지 않는다.
+// 제타 페이지에 들어가는 스크립트. "대화방을 실제로 보고 있는 시간"을 재고, 대화방에서 캐릭터가 마지막으로 한 말을 읽어 준다.
+// 대화 내용 중 읽는 것은 캐릭터가 마지막으로 한 말의 앞부분(120자까지)뿐이다. 사용자가 쓴 글은 읽지 않는다.
+// 그 한 줄은 캐릭터 팝업에 띄우고, 서비스 워커가 작품마다 하나씩 저장해 오래 안 들어왔을 때의 알림을 이어 쓰는 데 쓴다.
 // 콘텐츠 스크립트는 모듈을 쓸 수 없어서 이 파일만으로 동작하게 둔다.
 //
 // 제타 대화 화면은 frame.pingpong.ai iframe 안에 그려진다. 그래서 이 스크립트는 두 곳에서 돈다.
@@ -22,6 +23,8 @@
   // 이때 sendMessage 는 비동기 오류가 아니라 즉시 예외를 던지므로 try 로 잡고, 반복 작업을 모두 멈춘다.
   // 페이지를 새로 고치면 새 스크립트가 다시 붙는다.
   const timers = [];
+  // 확장과 연결이 끊겼을 때 치울 것들
+  const cleanups = [];
   const every = (fn, ms) => timers.push(setInterval(fn, ms));
   const IN_FRAME = location.hostname === 'frame.pingpong.ai';
 
@@ -46,7 +49,9 @@
       const body = IN_FRAME ? message : { ...message, account: accountId() };
       chrome.runtime.sendMessage(body).catch(() => {});
     } catch {
+      // 반복을 멈추고, 화면에 남은 버튼과 지켜보던 것도 함께 거둔다. 죽은 버튼이 대화방 위에 남지 않게 한다.
       timers.forEach(clearInterval);
+      cleanups.forEach((fn) => fn());
     }
   }
 
@@ -172,10 +177,12 @@
       send({ type: 'reply', ...found });
     }
 
-    new MutationObserver(() => {
+    const observer = new MutationObserver(() => {
       clearTimeout(quiet);
       quiet = setTimeout(check, QUIET_MS);
-    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    cleanups.push(() => observer.disconnect());
   }
 
   // ── 바깥 문서 ───────────────────────────────────────
@@ -249,6 +256,7 @@
     anchor: 'right: max(12px, calc((100vw - 480px) / 2 + 12px)); bottom: 72px;',
     visible: tabVisible,
   });
+  cleanups.push(() => dock.remove());
 
   const inRoom = () => ROOM_PATH.test(location.pathname);
   // 제타가 화면 아래에 띄우는 안내 창(로그아웃 첫 방문의 "동의하기" 등)이 떠 있으면 버튼이 그 창을 가린다.
@@ -287,6 +295,8 @@
       return;
     }
     // 계정이 바뀌면 앞 계정의 캐릭터가 남아 보이지 않게 바로 다시 묻는다.
+    // 가려진 탭에서는 묻지 않는다. 보기 전에 답장 말풍선이 떴다가 사라지지 않게 한다.
+    if (document.visibilityState !== 'visible') return;
     const account = accountId();
     if (location.pathname === dockPath && account === dockAccount) return;
     dockPath = location.pathname;
@@ -307,7 +317,7 @@
 
   // 다른 탭의 대화방에 답장이 왔는지는 물어봐야 안다. 보이는 탭에서만 몇 초마다 다시 묻는다.
   every(() => {
-    if (!inRoom() && document.visibilityState === 'visible') dockPath = null;
+    if (!inRoom() && document.visibilityState === 'visible' && document.hasFocus()) dockPath = null;
   }, DOCK_POLL_MS);
 
   // 탭이 보이고 창에 초점이 있을 때만 알린다. 자리를 비웠는지는 iframe 활동과 합쳐 서비스 워커가 판단한다.

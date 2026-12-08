@@ -1,8 +1,10 @@
 // Zeta MBTI 결과를 공유용 이미지 한 장으로 그린다. 캔버스만 쓰고 화면(DOM)은 건드리지 않는다.
-// 4:5 비율(1080x1350)이라 메신저와 SNS 에 그대로 올리기 좋다.
+// 폭 1080 의 세로 카드다. 즐겨 본 작품이 없으면 4:5(1080x1350), 있으면 그 아래에 한 줄이 더 붙는다.
 
 const W = 1080;
-const H = 1350;
+// 즐겨 본 작품 줄이 있으면 그만큼 길어진다.
+const BASE_H = 1350;
+const WORKS_H = 330;
 const FONT = "'Pretendard Variable', 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif";
 const PRIMARY = '#6728ff';
 
@@ -35,7 +37,7 @@ function roundRect(ctx, x, y, w, h, r) {
 async function loadImage(url) {
   if (!url) return null;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     return res.ok ? await createImageBitmap(await res.blob()) : null;
   } catch {
     return null;
@@ -69,14 +71,18 @@ function drawAvatar(ctx, bitmap, cx, cy, radius) {
  * @param type      { name, focus }          취향 타입
  * @param tags      [{ label, share }]       상위 태그와 비율(0~1)
  * @param character { name, plotName, imageUrl, duration } 가장 오래 함께한 캐릭터. 없으면 null
+ * @param works     [{ name, imageUrl }]     가장 오래 본 작품들. 다섯 개까지 그린다
  * @returns PNG Blob
  */
-export async function drawShareCard({ type, tags, character }) {
+export async function drawShareCard({ type, tags, character, works = [] }) {
   // 글꼴을 다 받은 뒤에 그려야 글자 폭이 맞는다. 못 받으면 시스템 글꼴로 그린다.
   await Promise.all([document.fonts.load(font(700, 72)), document.fonts.load(font(500, 36))]).catch(() => {});
   const bitmap = await loadImage(character?.imageUrl);
   // 제타 로고는 확장에 든 아이콘을 쓴다.
   const logo = await loadImage(chrome.runtime.getURL('icons/icon128.png'));
+  const top = works.slice(0, 5);
+  const covers = await Promise.all(top.map((work) => loadImage(work.imageUrl)));
+  const H = BASE_H + (top.length ? WORKS_H : 0);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -113,8 +119,8 @@ export async function drawShareCard({ type, tags, character }) {
   ctx.textAlign = 'center';
 
   // 가장 오래 함께한 캐릭터
-  drawAvatar(ctx, bitmap, W / 2, 300, 140);
   if (character) {
+    drawAvatar(ctx, bitmap, W / 2, 300, 140);
     ctx.fillStyle = '#fff';
     ctx.font = font(600, 40);
     ctx.fillText(clip(ctx, character.name, 860), W / 2, 508);
@@ -129,7 +135,8 @@ export async function drawShareCard({ type, tags, character }) {
   ctx.fillText('당신은', W / 2, 656);
   ctx.fillStyle = '#fff';
   fitFont(ctx, type.name, 700, 92, 940);
-  ctx.fillText(type.name, W / 2, 762);
+  // 가장 작은 글자로도 넘치는 긴 이름은 끝을 줄인다.
+  ctx.fillText(clip(ctx, type.name, 940), W / 2, 762);
   ctx.fillStyle = 'rgba(255,255,255,0.7)';
   ctx.font = font(500, 36);
   ctx.fillText(type.focus, W / 2, 824);
@@ -153,6 +160,38 @@ export async function drawShareCard({ type, tags, character }) {
     roundRect(ctx, left, y + 16, Math.max(12, width * Math.min(1, tag.share)), 12, 6);
     ctx.fill();
     y += 74;
+  }
+
+  // 즐겨 본 작품: 표지와 이름을 한 줄에 다섯 개까지
+  if (top.length) {
+    const titleY = BASE_H - 30;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff';
+    ctx.font = font(600, 36);
+    ctx.fillText('나는 이런 작품을 즐겨 봐요', left, titleY);
+    const gap = 20;
+    const size = (width - gap * 4) / 5;
+    const coverY = titleY + 32;
+    top.forEach((work, i) => {
+      const x = left + i * (size + gap);
+      ctx.save();
+      roundRect(ctx, x, coverY, size, size, 18);
+      ctx.fillStyle = '#2a2a2b';
+      ctx.fill();
+      const cover = covers[i];
+      if (cover) {
+        ctx.clip();
+        const scale = Math.max(size / cover.width, size / cover.height);
+        const w = cover.width * scale;
+        const h = cover.height * scale;
+        ctx.drawImage(cover, x + (size - w) / 2, coverY + (size - h) / 2, w, h);
+      }
+      ctx.restore();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = font(500, 24);
+      ctx.fillText(clip(ctx, work.name, size), x + size / 2, coverY + size + 36);
+    });
   }
 
   ctx.textAlign = 'center';

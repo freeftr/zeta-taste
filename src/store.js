@@ -81,13 +81,16 @@ export function setAccount(id) {
     const key = keyOf(account);
     const saved = await chrome.storage.local.get([ACCOUNT_KEY, LEGACY_KEY, key]);
     const previous = saved[ACCOUNT_KEY];
-    knownAccount = account;
-    if (previous === account) return false;
+    if (previous === account) {
+      knownAccount = account;
+      return false;
+    }
 
     const changes = { [ACCOUNT_KEY]: account };
     let migrated = false;
     if (!saved[key]) {
-      if (!previous && saved[LEGACY_KEY] && account !== NO_ACCOUNT) {
+      // 계정을 나누기 전의 기록은 처음 확인된 진짜 계정으로 옮긴다. 그 전에 빈 자리(none)를 거쳤어도 옮긴다.
+      if ((!previous || previous === NO_ACCOUNT) && saved[LEGACY_KEY] && account !== NO_ACCOUNT) {
         changes[key] = saved[LEGACY_KEY];
         migrated = true;
       } else {
@@ -99,6 +102,8 @@ export function setAccount(id) {
       }
     }
     await chrome.storage.local.set(changes);
+    // 저장에 성공한 뒤에만 바뀐 계정을 기억한다. 실패하면 다음 메시지에서 다시 시도한다.
+    knownAccount = account;
     if (migrated) await chrome.storage.local.remove(LEGACY_KEY);
     return true;
   });

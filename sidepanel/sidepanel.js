@@ -210,10 +210,16 @@ function shareSection(state, type) {
             imageUrl: plot.characterImageUrl || plot.imageUrl,
             duration: formatDuration(top[1].seconds),
           },
+          // 가장 오래 본 작품 다섯 개. 지워졌거나 이름을 모르는 작품은 뺀다.
+          works: plays
+            .map(([id]) => state.plots[id])
+            .filter((p) => p?.name && !p.gone)
+            .slice(0, 5)
+            .map((p) => ({ name: p.name, imageUrl: p.imageUrl || p.characterImageUrl })),
         });
         shareCard = { blob, url: URL.createObjectURL(blob) };
       } catch (error) {
-        shareMessage = `카드를 만들지 못했어요. ${error?.message ?? ''}`;
+        shareMessage = '카드를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.';
       }
       render();
     },
@@ -402,6 +408,8 @@ async function renderNudge() {
       resetArmedAt = 0;
       requestedPlots.clear();
       failedPlots.clear();
+      // 지운 기록으로 만든 공유 카드가 남아 보이지 않게 함께 지운다.
+      clearShareCard();
       await send('reset');
     },
   });

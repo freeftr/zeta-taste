@@ -18,7 +18,7 @@ import {
   TARGET_CANDIDATES,
   tasteKeyOf,
 } from './recommend.js';
-import { calendarDaysSince, daysSince, followFallback, IDLE_DAYS, nudgeMessage, nudgeStage, recentPlays, speechLevel } from './nudge.js';
+import { calendarDaysSince, daysSince, IDLE_DAYS, nudgeMessage, nudgeStage, recentPlays } from './nudge.js';
 import { cardSlots, emptyCards } from './card.js';
 import { followRequest, LAST_LINE_MAX, VOICE_SERVER_URL, VOICE_VERSION, voiceRequest } from './voice.js';
 
@@ -72,8 +72,10 @@ const handlers = {
     const plots = await Promise.all(ids.map((id) => ensurePlot(id)));
     return ids.filter((_, i) => !plots[i]);
   },
-  reset: () => {
+  reset: async () => {
     recommendInFlight = null;
+    // "어디까지 봤는지"도 지운다. 남아 있으면 같은 말이라 마지막 대사를 다시 적지 않는다.
+    await chrome.storage.session.remove(SEEN_KEY);
     return store.reset();
   },
   // 계정이 바뀌었다는 것만 알리는 메시지. 계정 처리는 아래에서 모든 메시지에 똑같이 한다.
@@ -90,9 +92,16 @@ async function useAccount(msg, sender) {
   if (await store.setAccount(id)) recommendInFlight = null;
 }
 
+// 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 탭에서 온 것은 받지 않는다.
+const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list']);
+// 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
+const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
+const fromZeta = (sender) => /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(sender.url ?? sender.tab?.url ?? '');
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
+  if ((PANEL_ONLY.has(msg.type) && sender.tab) || (ZETA_ONLY.has(msg.type) && !fromZeta(sender))) return false;
   useAccount(msg, sender)
     .then(() => handler(msg, sender))
     .then((result) => sendResponse({ ok: true, result }))
@@ -314,10 +323,12 @@ function getRecommendations(force = false) {
     // 다시 찾기는 진행 중인 계산이 끝난 뒤 이어서 돈다. 그 밖의 요청은 진행 중인 결과를 같이 쓴다.
     return force ? recommendInFlight.catch(() => null).then(() => getRecommendations(true)) : recommendInFlight;
   }
-  recommendInFlight = computeRecommendations(force).finally(() => {
-    recommendInFlight = null;
+  const run = computeRecommendations(force).finally(() => {
+    // 계정 전환이나 초기화로 그사이 새 계산이 시작됐으면 그 표시는 건드리지 않는다.
+    if (recommendInFlight === run) recommendInFlight = null;
   });
-  return recommendInFlight;
+  recommendInFlight = run;
+  return run;
 }
 
 async function computeRecommendations(force) {
@@ -469,19 +480,23 @@ async function checkNudge() {
   // 등장인물이 여럿인 작품에서는 마지막에 말한 캐릭터가 알림을 보낸다.
   const cast = plot.characters ?? [];
   const speaker = (last?.name && cast.find((c) => c.name === last.name)) || { name: plot.characterName, imageUrl: plot.characterImageUrl, about: plot.characterAbout };
-  let message;
-  if (last?.text) {
-    message = (await followLine(plot, speaker, last.text, days)) ?? followFallback(last.text, days, plot.voice?.speech ?? speechLevel(last.text));
-  } else {
-    // 마지막 대사를 모르면 캐릭터 말투로 미리 받아 둔 문구를 쓴다.
+  // 마지막 대사를 알면 서버가 그 말에서 이어 쓴다. 대사를 모르거나 서버가 실패하면 캐릭터 말투로 미리 받아 둔 문구를 쓴다.
+  // 마지막 대사를 그대로 인용하지는 않는다. 알림은 남이 볼 수 있는 화면에 뜨는데, 대화에서 나온 말은 서버의 거르기를 거치지 않았다.
+  let message = last?.text ? await followLine(plot, speaker, last.text, days) : null;
+  let title = speaker.name;
+  let face = speaker.imageUrl;
+  if (!message) {
+    // 미리 받아 둔 문구는 작품의 첫 캐릭터 말투다. 얼굴과 이름도 그 캐릭터로 맞춘다.
     message = nudgeMessage(await ensureVoice(plot), days, now).message;
+    title = plot.characterName;
+    face = plot.characterImageUrl;
   }
 
-  const options = { type: 'basic', title: speaker.name, message, contextMessage: plot.name, priority: 1 };
+  const options = { type: 'basic', title, message, contextMessage: plot.name, priority: 1 };
   const sentAt = Date.now();
   const id = `nudge:${plotId}:${sentAt}`;
   try {
-    await chrome.notifications.create(id, { ...options, iconUrl: await notificationIcon(speaker.imageUrl || plot.characterImageUrl || plot.imageUrl) });
+    await chrome.notifications.create(id, { ...options, iconUrl: await notificationIcon(face || plot.characterImageUrl || plot.imageUrl) });
   } catch (error) {
     // 캐릭터 사진을 알림 아이콘으로 쓰지 못하면 확장 아이콘으로 다시 보낸다.
     console.warn('캐릭터 사진으로 알림 생성 실패, 확장 아이콘으로 다시 보냄', error?.message ?? error);
@@ -628,7 +643,11 @@ async function dockImage(url) {
 async function openZeta(url) {
   if (typeof url !== 'string' || !url.startsWith('https://zeta-ai.io/')) return false;
   // 그 주소가 이미 열려 있으면 새로 열지 않고 그 탭으로 옮겨 간다. 답장이 온 대화방으로 돌아갈 때 그렇다.
-  const open = (await chrome.tabs.query({ url: 'https://zeta-ai.io/*' })).find((tab) => tab.url?.split(/[?#]/)[0] === url);
+  // 대화방은 주소의 언어 경로(/ko, /en)가 달라도 같은 방이라 대화방 번호로 찾는다.
+  const roomId = url.match(ROOM_URL)?.[1]?.toLowerCase();
+  const open = (await chrome.tabs.query({ url: 'https://zeta-ai.io/*' })).find((tab) =>
+    roomId ? roomIdOf(tab) === roomId : tab.url?.split(/[?#]/)[0] === url,
+  );
   if (open) {
     await chrome.tabs.update(open.id, { active: true });
     await chrome.windows.update(open.windowId, { focused: true });
@@ -679,7 +698,15 @@ async function lastChatInRoom(roomId) {
 }
 
 // 사용자가 대화방을 보고 있거나 방금 떠났다. 지금의 마지막 말을 "본 것"으로 적는다.
-async function markChatSeen(tab) {
+// 여러 탭의 대화방에서 동시에 불려도 서로의 기록을 덮지 않게 한 줄로 세운다.
+let seenQueue = Promise.resolve();
+function markChatSeen(tab) {
+  const run = seenQueue.then(() => writeChatSeen(tab));
+  seenQueue = run.catch(() => {});
+  return run;
+}
+
+async function writeChatSeen(tab) {
   const roomId = roomIdOf(tab);
   if (!roomId) return;
   const found = await askLastMessage(tab);
@@ -687,10 +714,14 @@ async function markChatSeen(tab) {
   const { [SEEN_KEY]: seen = {} } = await chrome.storage.session.get(SEEN_KEY);
   if (seen[roomId] === found.text) return;
   await chrome.storage.session.set({ [SEEN_KEY]: { ...seen, [roomId]: found.text } });
-  // 오래 안 들어왔을 때 보낼 알림을 이 말에서 이어 쓰려고, 작품마다 마지막 대사 한 줄만 남겨 둔다.
   await store.update((s) => {
-    const play = s.plays[s.rooms[roomId]];
-    if (play) play.lastLine = { name: found.name, text: found.text.slice(0, LAST_LINE_MAX), at: Date.now() };
+    const plotId = s.rooms[roomId];
+    const play = s.plays[plotId];
+    if (!play) return;
+    // 오래 안 들어왔을 때 보낼 알림을 이 말에서 이어 쓰려고, 작품마다 마지막 대사 한 줄만 남겨 둔다.
+    play.lastLine = { name: found.name, text: found.text.slice(0, LAST_LINE_MAX), at: Date.now() };
+    // 대화방에서 직접 읽었으니 캐릭터 팝업의 1 도 지운다.
+    s.cards = { ...emptyCards(), ...s.cards, dockRead: { plotId, at: Date.now() } };
   });
   await pingDocks();
 }

@@ -11,10 +11,14 @@
  * @param anchor  화면 어디에 둘지 정하는 CSS (right, bottom)
  * @param visible 지금 탭이 보이는지
  * @param onClose 사용자가 펼친 화면을 접었을 때 부른다
+ * @param guest   제타가 아닌 사이트에 그릴 때 참. 그 사이트가 사용자의 제타 사용을 알아채지 못하게 조심한다.
  */
 // eslint-disable-next-line no-unused-vars
-function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
+function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest = false }) {
+  // 제타 화면에서는 확장을 새로 고친 뒤 남은 옛 버튼을 찾아 지우려고 id 를 붙인다.
+  // 다른 사이트에서는 id 를 붙이지 않는다. 그 사이트의 스크립트가 id 로 확장 사용자를 가려낼 수 있기 때문이다.
   const DOCK_ID = 'zeta-mbti-card';
+  let host = null;
   const DOCK_STYLE = `
     :host { all: initial; }
       .wrap { position: fixed; ${anchor} z-index: 2147483647;
@@ -72,7 +76,9 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
   const TOAST_MS = 12_000;
   let isOpen = () => false;
   const removeDock = () => {
-    document.getElementById(DOCK_ID)?.remove();
+    host?.remove();
+    host = null;
+    if (!guest) document.getElementById(DOCK_ID)?.remove();
     dockPlotId = null;
     dockReplyAt = 0;
     isOpen = () => false;
@@ -80,8 +86,15 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
 
   // 보안 정책으로 바깥 그림을 막는 사이트가 있다(img-src). 그런 곳에서는 <img> 가 제타 사진을 못 불러온다.
   // 그때는 서비스 워커가 사진을 받아 작게 줄여 보내 주고, 여기서는 캔버스에 그린다. 캔버스는 그 정책에 걸리지 않는다.
+  //
+  // 다른 사이트에서는 처음부터 이 길로만 그린다. <img> 로 부르면 요청이 그 사이트 문서의 이름으로 나가서,
+  // 그 사이트의 스크립트가 불러온 자원 목록에서 제타 사진 주소(어떤 캐릭터와 대화하는지)를 볼 수 있다.
   function setImage(img, url) {
     if (!url) return;
+    if (guest) {
+      drawOnCanvas(img, url);
+      return;
+    }
     img.addEventListener('error', () => drawOnCanvas(img, url), { once: true });
     img.src = url;
   }
@@ -106,8 +119,8 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
 
   function showDock(dock) {
     removeDock();
-    const host = document.createElement('div');
-    host.id = DOCK_ID;
+    host = document.createElement('div');
+    if (!guest) host.id = DOCK_ID;
     const root = host.attachShadow({ mode: 'closed' });
     // 틀만 문자열로 만들고, 캐릭터 이름과 대사는 외부에서 온 글이라 textContent 로만 넣는다.
     root.innerHTML = `<style>${DOCK_STYLE}</style>
@@ -119,20 +132,23 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
           <div class="recs" hidden><h2>이런 작품은 어때요?</h2><div class="list"></div></div>
         </div>
         <div class="row">
-          <button class="toast" hidden><span class="from"></span><span class="said"></span></button>
-          <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden>1</span></button>
+          <button class="toast" hidden aria-live="polite"><span class="from"></span><span class="said"></span></button>
+          <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden aria-hidden="true">1</span></button>
         </div>
       </div>`;
     const $ = (sel) => root.querySelector(sel);
     setImage($('.face img'), dock.imageUrl);
-    $('.face').setAttribute('aria-label', `${dock.name}의 메시지 열기`);
+    $('.face').setAttribute('aria-label', dock.unread ? `${dock.name}의 읽지 않은 메시지 열기` : `${dock.name}의 메시지 열기`);
     $('.unread').hidden = !dock.unread;
     // 다른 탭을 보는 사이 답장이 왔으면 얼굴 옆에 말풍선으로 띄운다. 조금 뒤 말풍선은 사라지고 1 은 남는다.
     if (dock.reply) {
       $('.toast .from').textContent = dock.reply.name || dock.name;
       $('.toast .said').textContent = dock.reply.text;
       $('.toast').hidden = false;
-      $('.toast').addEventListener('click', () => go(dock.url, true));
+      $('.toast').addEventListener('click', () => {
+        send({ type: 'dock-read', plotId: dock.plotId });
+        go(dock.url, true);
+      });
       setTimeout(() => ($('.toast').hidden = true), TOAST_MS);
     }
     setImage($('.avatar'), dock.imageUrl);
@@ -224,6 +240,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     });
     $('.go').addEventListener('click', () => {
       send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'open' });
+      send({ type: 'dock-read', plotId: dock.plotId });
       go(dock.url, Boolean(dock.reply));
     });
 
@@ -238,7 +255,7 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
   return {
     show: showDock,
     remove: removeDock,
-    exists: () => Boolean(document.getElementById(DOCK_ID)),
+    exists: () => Boolean(host?.isConnected),
     isOpen: () => isOpen(),
     plotId: () => dockPlotId,
     replyAt: () => dockReplyAt,

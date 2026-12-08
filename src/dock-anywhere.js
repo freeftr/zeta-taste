@@ -23,12 +23,19 @@
     go: (url) => send({ type: 'open-zeta', url }),
     anchor: 'right: 20px; bottom: 20px;',
     visible: () => document.visibilityState === 'visible',
+    guest: true,
   });
 
+  let timer = 0;
   async function check() {
+    // 확장을 새로 고치거나 지우면 이 스크립트는 확장과 연결이 끊긴다. 죽은 버튼을 남기지 않고 스스로 멈춘다.
+    if (!chrome.runtime?.id) {
+      dock.remove();
+      clearInterval(timer);
+      return;
+    }
     if (document.visibilityState !== 'visible') return;
     try {
-      if (!chrome.runtime?.id) return;
       const res = await chrome.runtime.sendMessage({ type: 'dock-request' });
       if (!res?.ok) return;
       if (!res.result) dock.remove();
@@ -43,7 +50,10 @@
 
   check();
   // 제타 대화방에 답장이 왔는지는 물어봐야 안다. 보이는 탭에서만 몇 초마다 다시 묻는다.
-  setInterval(check, 5000);
+  // 창에 초점이 없을 때는 묻지 않는다. 열어 둔 창마다 서비스 워커를 깨우지 않게 한다.
+  timer = setInterval(() => {
+    if (!chrome.runtime?.id || document.hasFocus()) check();
+  }, 5000);
   // 그사이 다른 캐릭터와 대화했거나 설정을 껐으면 이 탭으로 돌아왔을 때 맞춘다.
   document.addEventListener('visibilitychange', check);
   chrome.storage.onChanged.addListener((changes, area) => {

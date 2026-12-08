@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDaysSince, daysSince, followFallback, nudgeMessage, nudgeStage, recentPlays, speechLevel } from '../src/nudge.js';
+import { calendarDaysSince, daysSince, nudgeMessage, nudgeStage, recentPlays, speechLevel } from '../src/nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;
@@ -39,12 +39,6 @@ test('알림은 마지막에 하던 작품의 캐릭터가 보내고, 잠깐 들
     glance: { seconds: 30, lastAt: now - 1 * DAY },
   };
   assert.deepEqual(recentPlays(plays), ['recent', 'long']);
-});
-
-test('서버가 이어 쓰지 못하면 마지막 대사를 인용한다', () => {
-  assert.equal(followFallback('안 돼...!', 4), '"안 돼...!" 여기서 멈춘 지 4일째야.');
-  assert.equal(followFallback('기다릴게요.', 2, 'polite'), '"기다릴게요." 여기서 멈춘 지 2일째예요.');
-  assert.ok(followFallback('가'.repeat(80), 7).startsWith(`"${'가'.repeat(40)}…"`));
 });
 
 test('대사 말끝으로 존댓말 캐릭터를 알아본다', () => {

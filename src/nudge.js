@@ -35,13 +35,6 @@ export function recentPlays(plays) {
     .map(([plotId]) => plotId);
 }
 
-// 서버가 이어 쓰지 못했을 때 쓰는 문구. 마지막 대사를 그대로 인용하고 쉰 일수를 붙인다.
-const QUOTE_MAX = 40;
-export function followFallback(lastLine, days, speech = 'casual') {
-  const quote = lastLine.length > QUOTE_MAX ? `${lastLine.slice(0, QUOTE_MAX)}…` : lastLine;
-  return speech === 'polite' ? `"${quote}" 여기서 멈춘 지 ${days}일째예요.` : `"${quote}" 여기서 멈춘 지 ${days}일째야.`;
-}
-
 // 다시 부르는 말. {days} 는 쉰 일수로 바뀐다.
 const CALL_LINES = {
   casual: ['안 오고 뭐 해?', '{days}일째 기다리는 중인데.', '나 잊은 거 아니지?', '우리 이야기 아직 안 끝났어.'],

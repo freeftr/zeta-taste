@@ -33,6 +33,7 @@ const DAILY_IP_LIMIT = Number(process.env.DAILY_IP_LIMIT ?? 40);
 const CACHE_DAYS = 30;
 // 생성에 실패한 내용은 하루 동안 다시 만들지 않는다. 같은 요청이 계속 돈을 쓰지 않게 한다.
 const FAILURE_CACHE_DAYS = 1;
+const FOLLOW_CACHE_DAYS = 1;
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const ssm = new SSMClient({});
@@ -139,7 +140,8 @@ export async function handler(event) {
     return json(502, { error: 'upstream' });
   }
 
-  const days = voice ? CACHE_DAYS : FAILURE_CACHE_DAYS;
+  // 이어 쓴 한 줄은 마지막 대사와 쉰 일수가 같을 때만 다시 쓰인다. 대화에서 나온 문장이라 오래 두지 않는다.
+  const days = !voice ? FAILURE_CACHE_DAYS : input.follow ? FOLLOW_CACHE_DAYS : CACHE_DAYS;
   await db.send(new PutCommand({ TableName: TABLE, Item: { pk, voice, expiresAt: now() + days * 86400 } }));
   return voice ? json(200, voice) : json(422, { error: 'unavailable' });
 }
