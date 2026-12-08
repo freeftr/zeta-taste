@@ -292,7 +292,7 @@ function shareSection(state, type) {
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(shareCard.blob);
     });
-    const res = await send('share-x', { dataUrl, text: `나는 ${type.name}! #나의ZetaMBTI` });
+    const res = await send('share-x', { dataUrl, text: `나는 ${type.name}! #Zeta #나의ZetaMBTI` });
     if (res.ok && res.result?.attached) say('X 글쓰기 창에 카드를 넣어 두었어요. 올리기만 누르면 돼요.');
     else say(copied ? 'X 글쓰기 창을 열었어요. 카드가 안 보이면 붙여 넣어 주세요.' : 'X 글쓰기 창을 열었어요. 이미지 저장으로 받은 파일을 올려 주세요.');
   };
