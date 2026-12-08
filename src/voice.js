@@ -59,6 +59,18 @@ export function voiceRequest(clientId, plot) {
   };
 }
 
+// 마지막 대사에서 이어지는 알림 한 줄을 부탁하는 요청. 말한 캐릭터의 이름과 설명으로 바꿔 보낸다.
+// 보내는 대화 글자는 캐릭터가 마지막으로 한 말 한 줄뿐이다. 사용자가 쓴 글은 보내지 않는다.
+export const LAST_LINE_MAX = 120;
+export function followRequest(clientId, plot, speaker, lastLine, days) {
+  const base = voiceRequest(clientId, plot);
+  return {
+    clientId,
+    plot: { ...base.plot, characterName: clip(speaker.name, 30), about: clip(speaker.about, ABOUT_MAX) },
+    follow: { lastLine: clip(lastLine, LAST_LINE_MAX), days: Math.min(365, Math.max(1, Math.floor(days))) },
+  };
+}
+
 // 알려진 성별 중 한쪽이 머문 시간의 이만큼을 넘으면 그 성별 캐릭터만 말을 건다.
 export const GENDER_SHARE = 0.7;
 

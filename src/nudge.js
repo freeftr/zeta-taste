@@ -1,39 +1,45 @@
-// 하다가 멈춘 작품 중 누가 말을 걸지 고른다. 순수 함수.
+// 제타에 오래 안 들어온 사용자에게 언제, 누가 알림을 보낼지 정한다. 순수 함수.
 
 const DAY = 24 * 60 * 60 * 1000;
 
-// 잠깐 들러 본 작품은 "하다가 만" 작품으로 치지 않는다.
+// 잠깐 들러 본 작품은 "하던" 작품으로 치지 않는다.
 export const MIN_PLAY_SECONDS = 60;
-// 같은 작품이 계속 조르지 않도록 한 번 말을 건 작품은 이 기간 동안 쉰다.
-export const SAME_PLOT_COOLDOWN = 7 * DAY;
-// 알림은 하루 한 번까지만 보낸다.
-export const GLOBAL_COOLDOWN = DAY;
-// 이만큼 손을 놓은 작품이 말을 건다. 사용자가 바꾸지 않는다.
+// 제타에 안 들어온 지 이만큼 될 때마다 한 번씩 알림을 보낸다. 마지막 단계 뒤로는 보내지 않는다.
+// 같은 캐릭터가 매일 조르면 금방 꺼 버리므로 간격을 점점 벌린다.
+export const NUDGE_STAGES = [2, 4, 7, 14];
+// 캐릭터 팝업이 스스로 펼쳐져 말을 거는 기준. 이만큼 손을 놓은 캐릭터다.
 export const IDLE_DAYS = 3;
 
 /**
- * @param plays  { [plotId]: { seconds, lastAt } }
- * @param nudges [{ plotId, sentAt, preview }]
- * @param idleDays 이만큼 손을 놓은 작품이 대상
- * @param ignoreCooldown 미리보기 버튼용. 쉬는 기간과 경과 일수를 무시한다.
- * @param exclude 이번에 고르지 않을 작품 (예: 보고 싶은 성별이 아닌 캐릭터)
- * @returns plotId 또는 null
+ * 지금 보낼 알림 단계를 정한다.
+ * @param lastSeenAt 제타를 마지막으로 본 시각. 한 번도 안 봤으면 0
+ * @param nudges     [{ sentAt, stage }] 지금까지 보낸 알림
+ * @returns 보낼 단계(쉰 일수 기준, 2/4/7/14) 또는 null
  */
-export function pickNudge(plays, nudges, now, { idleDays = IDLE_DAYS, ignoreCooldown = false, exclude = new Set() } = {}) {
-  const real = nudges.filter((n) => !n.preview);
-  if (!ignoreCooldown && real.some((n) => now - n.sentAt < GLOBAL_COOLDOWN)) return null;
+export function nudgeStage(lastSeenAt, nudges, now) {
+  if (!lastSeenAt) return null;
+  const idleDays = Math.floor((now - lastSeenAt) / DAY);
+  const stage = NUDGE_STAGES.filter((days) => days <= idleDays).at(-1);
+  if (!stage) return null;
+  // 마지막으로 들어온 뒤에 이 단계나 더 뒤 단계를 이미 보냈으면 다시 보내지 않는다.
+  // 한 번이라도 제타에 들어오면 lastSeenAt 이 바뀌어 처음부터 다시 센다.
+  const sent = nudges.some((n) => n.sentAt > lastSeenAt && (n.stage ?? NUDGE_STAGES[0]) >= stage);
+  return sent ? null : stage;
+}
 
-  const resting = new Set(
-    real.filter((n) => now - n.sentAt < SAME_PLOT_COOLDOWN).map((n) => n.plotId),
-  );
+// 마지막에 하던 작품부터 차례로 돌려준다. 알림은 마지막에 하던 대화방의 캐릭터가 보낸다.
+export function recentPlays(plays) {
+  return Object.entries(plays)
+    .filter(([, play]) => play.seconds >= MIN_PLAY_SECONDS)
+    .sort(([, a], [, b]) => b.lastAt - a.lastAt)
+    .map(([plotId]) => plotId);
+}
 
-  const candidates = Object.entries(plays)
-    .filter(([id, p]) => p.seconds >= MIN_PLAY_SECONDS && !exclude.has(id))
-    .filter(([id, p]) => ignoreCooldown || (now - p.lastAt >= idleDays * DAY && !resting.has(id)))
-    // 가장 오래 함께한 캐릭터가 먼저 말을 건다.
-    .sort(([, a], [, b]) => b.seconds - a.seconds);
-
-  return candidates[0]?.[0] ?? null;
+// 서버가 이어 쓰지 못했을 때 쓰는 문구. 마지막 대사를 그대로 인용하고 쉰 일수를 붙인다.
+const QUOTE_MAX = 40;
+export function followFallback(lastLine, days, speech = 'casual') {
+  const quote = lastLine.length > QUOTE_MAX ? `${lastLine.slice(0, QUOTE_MAX)}…` : lastLine;
+  return speech === 'polite' ? `"${quote}" 여기서 멈춘 지 ${days}일째예요.` : `"${quote}" 여기서 멈춘 지 ${days}일째야.`;
 }
 
 // 다시 부르는 말. {days} 는 쉰 일수로 바뀐다.

@@ -18,9 +18,9 @@ import {
   TARGET_CANDIDATES,
   tasteKeyOf,
 } from './recommend.js';
-import { calendarDaysSince, daysSince, IDLE_DAYS, nudgeMessage, pickNudge } from './nudge.js';
+import { calendarDaysSince, daysSince, followFallback, IDLE_DAYS, nudgeMessage, nudgeStage, recentPlays, speechLevel } from './nudge.js';
 import { cardSlots, emptyCards } from './card.js';
-import { matchesGender, preferredGender, VOICE_SERVER_URL, VOICE_VERSION, voiceRequest } from './voice.js';
+import { followRequest, LAST_LINE_MAX, VOICE_SERVER_URL, VOICE_VERSION, voiceRequest } from './voice.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
@@ -441,47 +441,47 @@ async function pruneCache() {
 // 후보가 지워졌거나 성별이 안 맞으면 다음 후보로 넘어간다. 이만큼까지 시도한다.
 const MAX_PICK_TRIES = 8;
 
-async function checkNudge({ preview = false } = {}) {
+// 제타에 안 들어온 지 2, 4, 7, 14일째에 마지막에 하던 대화방의 캐릭터가 알림을 보낸다.
+// 그 대화에서 캐릭터가 마지막으로 한 말을 알고 있으면, 그 말에서 이어지는 한 줄을 서버가 캐릭터 말투로 쓴다.
+async function checkNudge() {
+  // 설정에서 캐릭터 팝업과 알림을 껐으면 보내지 않는다.
+  if (!(await store.loadSettings()).enabled) return null;
   const state = await store.load();
   const now = Date.now();
-  if (!preview) {
-    // 설정에서 캐릭터 팝업과 알림을 껐으면 보내지 않는다. 미리보기는 직접 누른 것이라 보낸다.
-    if (!(await store.loadSettings()).enabled) return null;
-    if (now - state.lastSeenAt < ACTIVE_NOW_MS) return null;
-  }
+  const stage = nudgeStage(state.lastSeenAt, state.nudges, now);
+  if (!stage) return null;
 
-  // 내가 오래 머문 캐릭터들과 성별이 다른 캐릭터는 빼고 다시 고른다. 성별은 문구 서버가 알려 준다.
-  const gender = preferredGender(store.resolvedPlays(state), state.plots);
-  const exclude = new Set();
+  // 지워졌거나 정보를 못 받은 작품은 건너뛰고 그 전에 하던 작품으로 넘어간다.
   let plotId = null;
   let plot = null;
-  for (let tries = 0; tries < MAX_PICK_TRIES; tries++) {
-    plotId = pickNudge(store.resolvedPlays(state), state.nudges, now, {
-      ignoreCooldown: preview,
-      exclude,
-    });
-    if (!plotId) return null;
-    // 지워졌거나 정보를 못 받은 작품은 건너뛰고 다음 후보로 넘어간다.
-    plot = await ensureVoice(await ensurePlot(plotId));
-    if (plot?.characterName && !plot.gone && matchesGender(plot, gender)) break;
-    exclude.add(plotId);
-    plotId = null;
+  for (const candidate of recentPlays(store.resolvedPlays(state)).slice(0, MAX_PICK_TRIES)) {
+    const found = await ensurePlot(candidate);
+    if (found?.characterName && !found.gone) {
+      plotId = candidate;
+      plot = found;
+      break;
+    }
   }
   if (!plotId) return null;
 
+  const days = daysSince(state.lastSeenAt, now);
+  const last = state.plays[plotId].lastLine;
+  // 등장인물이 여럿인 작품에서는 마지막에 말한 캐릭터가 알림을 보낸다.
+  const cast = plot.characters ?? [];
+  const speaker = (last?.name && cast.find((c) => c.name === last.name)) || { name: plot.characterName, imageUrl: plot.characterImageUrl, about: plot.characterAbout };
+  let message;
+  if (last?.text) {
+    message = (await followLine(plot, speaker, last.text, days)) ?? followFallback(last.text, days, plot.voice?.speech ?? speechLevel(last.text));
+  } else {
+    // 마지막 대사를 모르면 캐릭터 말투로 미리 받아 둔 문구를 쓴다.
+    message = nudgeMessage(await ensureVoice(plot), days, now).message;
+  }
+
+  const options = { type: 'basic', title: speaker.name, message, contextMessage: plot.name, priority: 1 };
   const sentAt = Date.now();
-  const days = daysSince(state.plays[plotId].lastAt, sentAt);
-  const text = nudgeMessage(plot, days, sentAt);
-  const options = {
-    type: 'basic',
-    title: text.title,
-    message: text.message,
-    contextMessage: text.context,
-    priority: 1,
-  };
   const id = `nudge:${plotId}:${sentAt}`;
   try {
-    await chrome.notifications.create(id, { ...options, iconUrl: await notificationIcon(plot.characterImageUrl || plot.imageUrl) });
+    await chrome.notifications.create(id, { ...options, iconUrl: await notificationIcon(speaker.imageUrl || plot.characterImageUrl || plot.imageUrl) });
   } catch (error) {
     // 캐릭터 사진을 알림 아이콘으로 쓰지 못하면 확장 아이콘으로 다시 보낸다.
     console.warn('캐릭터 사진으로 알림 생성 실패, 확장 아이콘으로 다시 보냄', error?.message ?? error);
@@ -489,9 +489,27 @@ async function checkNudge({ preview = false } = {}) {
   }
   // 알림이 실제로 만들어진 뒤에만 기록한다.
   await store.update((s) => {
-    s.nudges = [...s.nudges, { plotId, sentAt, preview }].slice(-MAX_HISTORY);
+    s.nudges = [...s.nudges, { plotId, sentAt, stage }].slice(-MAX_HISTORY);
   });
   return plotId;
+}
+
+// 마지막 대사에서 이어지는 한 줄을 문구 서버에 부탁한다. 실패하면 null.
+async function followLine(plot, speaker, lastLine, days) {
+  if (!VOICE_SERVER_URL) return null;
+  try {
+    const res = await fetch(VOICE_SERVER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(followRequest(await clientId(), plot, speaker, lastLine, days)),
+      signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const { line } = await res.json();
+    return typeof line === 'string' && line.trim() ? line.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 // 알림 아이콘은 확장 안의 파일이나 data URL 만 받는다.
@@ -624,11 +642,12 @@ async function openZeta(url) {
 // 제타 대화방이 탭으로 열려 있으면 그 대화에서 마지막으로 나온 말을 캐릭터 팝업에 보여 준다.
 // 그 말이 사용자가 대화방을 떠난 뒤에 온 것이면 새 답장으로 보고, 얼굴 옆에 말풍선과 1 을 띄운다.
 //
-// 대화 글자는 대화방 탭의 콘텐츠 스크립트에 물어서 받는다. 디스크에 남기지 않고 어디로도 보내지 않는다.
-// "어디까지 봤는지"만 브라우저를 끄면 사라지는 저장소(chrome.storage.session)에 대화방마다 하나씩 둔다.
+// 대화 글자는 대화방 탭의 콘텐츠 스크립트에 물어서 받는다.
+// "어디까지 봤는지"는 브라우저를 끄면 사라지는 저장소(chrome.storage.session)에 대화방마다 하나씩 둔다.
+// 디스크에 남기는 것은 작품마다 캐릭터가 마지막으로 한 말 한 줄뿐이고, 오래 안 들어왔을 때 알림을 이어 쓰는 데만 쓴다.
 
 const SEEN_KEY = 'chatSeen';
-const REPLY_MAX = 120;
+const REPLY_MAX = LAST_LINE_MAX;
 const LAST_MESSAGE_WAIT_MS = 800;
 const ROOM_URL = /^https:\/\/zeta-ai\.io\/[a-z-]+\/rooms\/([0-9a-f-]{36})/i;
 
@@ -668,6 +687,11 @@ async function markChatSeen(tab) {
   const { [SEEN_KEY]: seen = {} } = await chrome.storage.session.get(SEEN_KEY);
   if (seen[roomId] === found.text) return;
   await chrome.storage.session.set({ [SEEN_KEY]: { ...seen, [roomId]: found.text } });
+  // 오래 안 들어왔을 때 보낼 알림을 이 말에서 이어 쓰려고, 작품마다 마지막 대사 한 줄만 남겨 둔다.
+  await store.update((s) => {
+    const play = s.plays[s.rooms[roomId]];
+    if (play) play.lastLine = { name: found.name, text: found.text.slice(0, LAST_LINE_MAX), at: Date.now() };
+  });
   await pingDocks();
 }
 

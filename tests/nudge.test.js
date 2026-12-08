@@ -1,43 +1,50 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDaysSince, daysSince, nudgeMessage, pickNudge, speechLevel } from '../src/nudge.js';
+import { calendarDaysSince, daysSince, followFallback, nudgeMessage, nudgeStage, recentPlays, speechLevel } from '../src/nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;
 
-const plays = {
-  long: { seconds: 7200, lastAt: now - 5 * DAY },
-  short: { seconds: 600, lastAt: now - 4 * DAY },
-  recent: { seconds: 9000, lastAt: now - 1 * DAY },
-  glance: { seconds: 30, lastAt: now - 10 * DAY },
-};
-
-test('멈춘 작품 중 가장 오래 함께한 작품이 먼저 말을 건다', () => {
-  assert.equal(pickNudge(plays, [], now, { idleDays: 3 }), 'long');
+test('안 들어온 지 2, 4, 7, 14일째에 한 번씩 알림을 보낸다', () => {
+  const seen = now - 2 * DAY;
+  assert.equal(nudgeStage(now - 1 * DAY, [], now), null);
+  assert.equal(nudgeStage(seen, [], now), 2);
+  assert.equal(nudgeStage(now - 3 * DAY, [], now), 2);
+  assert.equal(nudgeStage(now - 5 * DAY, [], now), 4);
+  assert.equal(nudgeStage(now - 30 * DAY, [], now), 14);
+  // 한 번도 제타를 본 적이 없으면 보내지 않는다.
+  assert.equal(nudgeStage(0, [], now), null);
 });
 
-test('최근에 한 작품과 잠깐 들른 작품은 말을 걸지 않는다', () => {
-  const only = { recent: plays.recent, glance: plays.glance };
-  assert.equal(pickNudge(only, [], now, { idleDays: 3 }), null);
+test('같은 단계는 한 번만 보내고, 다음 단계가 되면 다시 보낸다', () => {
+  const seen = now - 5 * DAY;
+  const sentAtDay2 = [{ sentAt: seen + 2 * DAY, stage: 2 }];
+  assert.equal(nudgeStage(now - 3 * DAY, [{ sentAt: now - 1 * DAY, stage: 2 }], now), null);
+  assert.equal(nudgeStage(seen, sentAtDay2, now), 4);
+  assert.equal(nudgeStage(seen, [...sentAtDay2, { sentAt: now - 1000, stage: 4 }], now), null);
+  // 마지막 단계까지 보냈으면 그 뒤로는 보내지 않는다.
+  assert.equal(nudgeStage(now - 40 * DAY, [{ sentAt: now - 20 * DAY, stage: 14 }], now), null);
 });
 
-test('하루에 한 번까지만 보낸다', () => {
-  const nudges = [{ plotId: 'long', sentAt: now - 2 * 60 * 60 * 1000 }];
-  assert.equal(pickNudge(plays, nudges, now, { idleDays: 3 }), null);
+test('제타에 다시 들어오면 처음부터 센다', () => {
+  // 지난번 쉬는 동안 보낸 알림은 이번에 세지 않는다.
+  const old = [{ sentAt: now - 10 * DAY, stage: 4 }];
+  assert.equal(nudgeStage(now - 2 * DAY, old, now), 2);
 });
 
-test('한 번 말을 건 작품은 일주일 쉬고 다음 작품이 말을 건다', () => {
-  const nudges = [{ plotId: 'long', sentAt: now - 2 * DAY }];
-  assert.equal(pickNudge(plays, nudges, now, { idleDays: 3 }), 'short');
+test('알림은 마지막에 하던 작품의 캐릭터가 보내고, 잠깐 들른 작품은 뺀다', () => {
+  const plays = {
+    long: { seconds: 7200, lastAt: now - 5 * DAY },
+    recent: { seconds: 600, lastAt: now - 2 * DAY },
+    glance: { seconds: 30, lastAt: now - 1 * DAY },
+  };
+  assert.deepEqual(recentPlays(plays), ['recent', 'long']);
 });
 
-test('미리보기 기록은 쉬는 기간에 세지 않는다', () => {
-  const nudges = [{ plotId: 'long', sentAt: now - 60 * 1000, preview: true }];
-  assert.equal(pickNudge(plays, nudges, now, { idleDays: 3 }), 'long');
-});
-
-test('미리보기는 경과 일수와 상관없이 가장 오래 함께한 작품을 고른다', () => {
-  assert.equal(pickNudge(plays, [], now, { idleDays: 3, ignoreCooldown: true }), 'recent');
+test('서버가 이어 쓰지 못하면 마지막 대사를 인용한다', () => {
+  assert.equal(followFallback('안 돼...!', 4), '"안 돼...!" 여기서 멈춘 지 4일째야.');
+  assert.equal(followFallback('기다릴게요.', 2, 'polite'), '"기다릴게요." 여기서 멈춘 지 2일째예요.');
+  assert.ok(followFallback('가'.repeat(80), 7).startsWith(`"${'가'.repeat(40)}…"`));
 });
 
 test('대사 말끝으로 존댓말 캐릭터를 알아본다', () => {

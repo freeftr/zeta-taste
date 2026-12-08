@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RequestSchema, buildUserMessage, cacheKey, checkLines } from '../src/voice.js';
+import { RequestSchema, buildFollowMessage, buildUserMessage, cacheKey, checkLines, followTone } from '../src/voice.js';
 
 const plot = {
   id: '093b3f4d-88ef-4d0e-add8-de8892ffb331',
@@ -56,4 +56,28 @@ test('캐릭터 설명은 비워 둘 수 있고, 있으면 프롬프트와 캐�
   assert.ok(buildUserMessage(withAbout).includes('다정하고 장난기가 많다.'));
   assert.notEqual(cacheKey(plot), cacheKey(withAbout));
   assert.ok(!RequestSchema.safeParse({ ...request, plot: { ...plot, about: 'a'.repeat(601) } }).success);
+});
+
+test('이어 쓰기 요청은 마지막 대사와 쉰 일수만 더 받는다', () => {
+  const follow = { lastLine: '안 돼...!', days: 4 };
+  assert.ok(RequestSchema.safeParse({ ...request, follow }).success);
+  assert.ok(!RequestSchema.safeParse({ ...request, follow: { ...follow, userMessage: '내가 쓴 글' } }).success);
+  assert.ok(!RequestSchema.safeParse({ ...request, follow: { lastLine: 'a'.repeat(121), days: 4 } }).success);
+  assert.ok(!RequestSchema.safeParse({ ...request, follow: { lastLine: '안 돼', days: 0 } }).success);
+  assert.notEqual(cacheKey(plot), cacheKey(plot, follow));
+  assert.notEqual(cacheKey(plot, follow), cacheKey(plot, { ...follow, days: 7 }));
+  const message = buildFollowMessage(plot, follow);
+  assert.ok(message.includes('안 돼...!') && message.includes('쉰 일수: 4일'));
+});
+
+test('쉰 기간이 길수록 말의 온도가 달라진다', () => {
+  const tones = [2, 4, 7, 14].map(followTone);
+  assert.equal(new Set(tones).size, 4);
+  assert.equal(followTone(3), followTone(2));
+  assert.equal(followTone(30), followTone(14));
+});
+
+test('이어 쓴 한 줄은 60자까지 받는다', () => {
+  assert.equal(checkLines(['가'.repeat(50)], 60).length, 1);
+  assert.equal(checkLines(['가'.repeat(50)]).length, 0);
 });

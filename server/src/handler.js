@@ -14,7 +14,11 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
   OutputSchema,
   RequestSchema,
+  FOLLOW_SYSTEM_PROMPT,
+  FollowOutputSchema,
+  MAX_FOLLOW_LENGTH,
   SYSTEM_PROMPT,
+  buildFollowMessage,
   buildUserMessage,
   cacheKey,
   checkLines,
@@ -88,6 +92,21 @@ async function generate(plot) {
   return { gender, speech, lines: passed, model: MODEL };
 }
 
+// 마지막 대사에서 이어지는 알림 한 줄을 만든다.
+async function generateFollow(plot, follow) {
+  const api = await claude();
+  const response = await api.messages.parse({
+    model: MODEL,
+    max_tokens: 1000,
+    system: FOLLOW_SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: buildFollowMessage(plot, follow) }],
+    output_config: { effort: 'low', format: zodOutputFormat(FollowOutputSchema) },
+  });
+  if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
+  const [line] = checkLines([response.parsed_output.line], MAX_FOLLOW_LENGTH);
+  return line ? { line, model: MODEL } : null;
+}
+
 export async function handler(event) {
   if (event.requestContext?.http?.method !== 'POST') return json(405, { error: 'method' });
 
@@ -98,7 +117,7 @@ export async function handler(event) {
     return json(400, { error: 'invalid' });
   }
 
-  const pk = `voice#${cacheKey(input.plot)}`;
+  const pk = `voice#${cacheKey(input.plot, input.follow)}`;
   const cached = await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }));
   if (cached.Item) {
     return cached.Item.voice ? json(200, cached.Item.voice) : json(422, { error: 'unavailable' });
@@ -114,7 +133,7 @@ export async function handler(event) {
 
   let voice = null;
   try {
-    voice = await generate(input.plot);
+    voice = input.follow ? await generateFollow(input.plot, input.follow) : await generate(input.plot);
   } catch (error) {
     console.error('generate failed', error?.status ?? '', error?.message ?? error);
     return json(502, { error: 'upstream' });
