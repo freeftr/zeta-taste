@@ -66,13 +66,21 @@
   // 작품 소개 페이지에서 "대화 시작하기"를 누르면 같은 탭에서 대화방으로 넘어간다.
   // 제타는 화면 전환 때 페이지를 새로 불러오지 않아서 주소 변화를 직접 지켜본다.
   let lastPath = '';
+  // 뒤로 가기나 앞으로 가기로 생긴 주소 변화는 "대화 시작하기"가 아니다.
+  // 다른 작품 소개를 보다가 뒤로 가기로 대화방에 돌아온 경우에 그 대화방을 엉뚱한 작품과 짝짓지 않게 표시해 둔다.
+  let cameByHistory = false;
+  addEventListener('popstate', () => {
+    cameByHistory = true;
+  });
   function watchNavigation() {
     const path = location.pathname;
     if (path === lastPath) return;
+    const byHistory = cameByHistory;
+    cameByHistory = false;
     const fromPlot = lastPath.match(PLOT_PATH)?.[1];
     const toRoom = path.match(ROOM_PATH)?.[1];
-    if (fromPlot && toRoom) {
-      // 뒤로 가기로 돌아온 경우에도 같은 주소 변화가 생긴다. 그래서 서비스 워커는 이 신호로 이미 있는 짝을 덮지 않는다.
+    if (fromPlot && toRoom && !byHistory) {
+      // 서비스 워커는 이 신호로 이미 있는 짝을 덮지 않는다. 대화 목록에서 본 짝이 더 확실하기 때문이다.
       send({ type: 'room-links', source: 'nav', pairs: [{ roomId: toRoom.toLowerCase(), plotId: fromPlot.toLowerCase() }] });
     }
     lastPath = path;
@@ -130,6 +138,7 @@
 
     const wrap = $('.wrap');
     let collapse = setTimeout(() => wrap.classList.add('mini'), 8000);
+    send({ type: 'card-action', kind: card.kind, plotId: card.plotId, action: 'shown' });
     $('.avatar').addEventListener('click', () => {
       clearTimeout(collapse);
       wrap.classList.toggle('mini');
@@ -146,8 +155,12 @@
   }
 
   const inRoom = () => ROOM_PATH.test(location.pathname);
+  // 보이지 않는 배경 탭에서는 카드를 띄우지 않는다. 사용자가 보기 전에 카드가 접히고 간격만 써 버린다.
+  const tabVisible = () => document.visibilityState === 'visible' && document.hasFocus();
   // 제타가 화면 아래에 띄우는 안내 창(로그아웃 첫 방문의 "동의하기" 등)이 떠 있으면 카드가 그 버튼을 가린다.
   const sheetOpen = () => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '동의하기' && b.offsetParent !== null);
+
+  let cardPath = '';
 
   // 주소가 바뀔 때마다 카드를 띄울지 서비스 워커에 묻는다. 간격과 횟수는 서비스 워커가 정한다.
   async function requestCard() {
@@ -155,13 +168,18 @@
     try {
       if (!chrome.runtime?.id) return;
       const res = await chrome.runtime.sendMessage({ type: 'card-request' });
-      // 답을 기다리는 사이 다른 화면이나 대화방으로 넘어갔으면 그리지 않는다.
-      if (res?.ok && res.result && location.pathname === askedOn && !inRoom()) showCard(res.result);
+      // 서비스 워커가 다른 요청을 처리하는 중이면 다음 틱에 다시 묻는다.
+      if (res?.result?.busy) {
+        cardPath = '';
+        return;
+      }
+      // 답을 기다리는 사이 다른 화면이나 대화방으로 넘어갔거나 탭이 가려졌으면 그리지 않는다.
+      if (res?.ok && res.result && location.pathname === askedOn && !inRoom() && tabVisible()) showCard(res.result);
+      else if (res?.ok && res.result) cardPath = '';
     } catch {
       // 확장과 연결이 끊긴 옛 스크립트는 조용히 넘어간다.
     }
   }
-  let cardPath = '';
   every(() => {
     // 대화방에서는 대화를 방해하지 않게 떠 있던 카드도 지운다.
     if (inRoom()) {
@@ -170,8 +188,8 @@
       return;
     }
     if (location.pathname === cardPath) return;
-    // 안내 창이 닫힐 때까지 기다렸다가 묻는다.
-    if (sheetOpen()) return;
+    // 탭이 보이고 안내 창이 닫힐 때까지 기다렸다가 묻는다.
+    if (!tabVisible() || sheetOpen()) return;
     cardPath = location.pathname;
     requestCard();
   }, 1000);

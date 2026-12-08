@@ -19,6 +19,8 @@ function emptyState() {
     recClicks: [],
     recommendations: null,
     lastSeenAt: 0,
+    // 기록 지우기를 할 때마다 올린다. 지우기 전에 시작한 계산이 끝나면서 옛 결과를 다시 써 넣지 않게 한다.
+    epoch: 0,
     // 제타 화면 안 캐릭터 카드를 언제 누구로 띄웠는지
     cards: emptyCards(),
     // 추천으로 보여 준 작품과 시각. 취향이 바뀌어도 이어 쓴다.
@@ -52,9 +54,9 @@ export function update(fn) {
 // 설치 ID 는 남긴다. 제타 계정과 연결되지 않는 값이고, 지우면 문구 서버의 설치당 하루 한도가 풀린다.
 export async function reset() {
   await update((state) => {
-    const { clientId } = state;
+    const { clientId, epoch = 0 } = state;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, emptyState(), { clientId });
+    Object.assign(state, emptyState(), { clientId, epoch: epoch + 1 });
   });
 }
 

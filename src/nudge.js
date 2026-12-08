@@ -63,8 +63,10 @@ export function speechLevel(line) {
   // "~니까" 는 반말("그러니까", "가니까")에도 붙어서 "습니까, 입니까, 겁니까" 처럼 받침 ㅂ 뒤일 때만 존댓말로 본다.
   const formal = ending.match(/(.)니[까다]$/);
   if (formal && hasFinalBieup(formal[1])) return 'polite';
-  // "~요" 단독은 "필요", "중요" 같은 명사에도 걸려서 자주 쓰는 존댓말 어미만 받는다.
-  return /(세요|셔요|에요|예요|어요|아요|여요|해요|네요|군요|지요|죠|까요|래요|게요|데요|나요|가요|소서|시오)$/.test(ending) ? 'polite' : 'casual';
+  // "~요" 로 끝나면 존댓말이다. "고마워요, 몰라요, 봐요" 처럼 줄임꼴이 많아 어미를 하나씩 늘어놓지 않는다.
+  // 다만 "필요", "중요" 같은 명사로 끝나는 줄거리 문장은 뺀다.
+  if (/(소서|시오)$/.test(ending)) return 'polite';
+  return /요$/.test(ending) && !/(필요|중요|수요|주요|강요|소요|동요|개요|불필요)$/.test(ending) ? 'polite' : 'casual';
 }
 
 // 한글 음절의 받침이 ㅂ 인지 (합, 습, 입, 겁, 립 ...)

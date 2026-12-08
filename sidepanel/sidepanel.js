@@ -81,16 +81,26 @@ function plotCard(plot, { leading, trailing, onclick, byPlot = false } = {}) {
 
 // 작품 정보가 없는 기록은 서비스 워커에 받아 달라고 한다. 받으면 저장소가 바뀌어 화면이 다시 그려진다.
 // 같은 작품을 그릴 때마다 다시 부르지 않게 이 패널이 열려 있는 동안 한 번만 요청한다.
+// 서비스 워커가 한 번에 20개까지만 받으니 그만큼만 보내고, 나머지는 다음에 그릴 때 이어서 보낸다.
+const ENSURE_PLOTS_MAX = 20;
 const requestedPlots = new Set();
-function requestPlots(state, plotIds) {
-  const need = plotIds.filter((id) => !requestedPlots.has(id) && !state.plots[id]?.gone && state.plots[id]?.characterImageUrl === undefined);
+const failedPlots = new Set();
+async function requestPlots(state, plotIds) {
+  const need = plotIds
+    .filter((id) => !requestedPlots.has(id) && !state.plots[id]?.gone && state.plots[id]?.characterImageUrl === undefined)
+    .slice(0, ENSURE_PLOTS_MAX);
   if (!need.length) return;
   need.forEach((id) => requestedPlots.add(id));
-  send('ensure-plots', { plotIds: need });
+  const res = await send('ensure-plots', { plotIds: need });
+  // 받지 못한 작품만 실패로 적는다. 요청이 통째로 실패했으면 보낸 것 전부다.
+  const failed = res.ok ? res.result ?? [] : need;
+  if (!failed.length) return;
+  failed.forEach((id) => failedPlots.add(id));
+  if (currentTab !== 'recommend') render();
 }
 
-// 요청했는데도 정보가 없는 작품은 "불러오는 중" 대신 못 불러왔다고 보여 준다.
-const plotOf = (state, id) => state.plots[id] ?? (requestedPlots.has(id) ? { missing: true } : {});
+// 받기에 실패한 작품은 "불러오는 중" 대신 못 불러왔다고 보여 준다.
+const plotOf = (state, id) => state.plots[id] ?? (failedPlots.has(id) ? { missing: true } : {});
 
 const pendingNote = (count) =>
   count ? el('p', { className: 'muted note' }, `아직 작품을 찾지 못한 대화방이 ${count}개 있어요. 제타의 대화 목록을 한 번 열면 찾아요.`) : null;
@@ -251,6 +261,7 @@ async function renderNudge(state) {
       }
       resetArmedAt = 0;
       requestedPlots.clear();
+      failedPlots.clear();
       await send('reset');
     },
   });

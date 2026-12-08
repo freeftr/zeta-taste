@@ -83,3 +83,12 @@ test('화면용 날짜는 자정 기준이라 어젯밤 대화는 어제다', ()
   assert.equal(daysSince(lastNight, today), 0);
   assert.equal(calendarDaysSince(lastNight, today), 1);
 });
+
+test('줄임꼴 존댓말도 존댓말이고, 명사로 끝나는 줄거리는 반말이다', () => {
+  for (const line of ['고마워요.', '기다려요', '몰라요..', '이것 좀 봐요', '돼요?', '잘 자요', '걱정 마요', '저도요.']) {
+    assert.equal(speechLevel(line), 'polite', line);
+  }
+  for (const line of ['너는 내게 필요.', '그건 중요', '그러니까 내 말 들어.', '소개팅 상대가 철벽남이다.']) {
+    assert.equal(speechLevel(line), 'casual', line);
+  }
+});

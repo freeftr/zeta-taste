@@ -119,8 +119,8 @@ export function buildRefillQueries(tasteTags) {
   return [...pairs, ...singles];
 }
 
-// 태그에 + 같은 글자가 들어가도 다른 검색과 섞이지 않게 JSON 으로 만든다.
-export const queryKey = (tags) => JSON.stringify(tags);
+// 태그에 + 같은 글자가 들어가도 다른 검색과 섞이지 않게 JSON 으로 만든다. 태그 순서가 바뀌어도 같은 키가 되게 정렬한다.
+export const queryKey = (tags) => JSON.stringify([...tags].sort());
 
 // 추천 캐시 키. 취향 상위 태그의 순서만 바뀌어도 캐시가 버려지지 않게 정렬한다.
 export const tasteKeyOf = (tasteTags) => [...tasteTags.slice(0, QUERY_TAGS)].sort().join(',');

@@ -29,6 +29,8 @@ const RECOMMEND_CACHE_MS = 6 * 60 * 60 * 1000;
 // 지금 제타를 하고 있으면 방해하지 않는다.
 const ACTIVE_NOW_MS = 10 * 60 * 1000;
 const NUDGE_ALARM = 'nudge-check';
+// 사이드 패널이 한 번에 요청할 수 있는 작품 수. sidepanel.js 도 같은 수로 나눠 보낸다.
+const ENSURE_PLOTS_MAX = 20;
 // 알림과 추천 클릭 기록은 최근 것만 남긴다.
 const MAX_HISTORY = 300;
 
@@ -55,8 +57,16 @@ const handlers = {
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
   'card-request': (msg) => cardFor({ force: msg.force }),
   'card-action': (msg) => recordCardAction(msg),
-  'ensure-plots': (msg) => Promise.all((msg.plotIds ?? []).slice(0, 20).map((id) => ensurePlot(id))),
-  reset: () => store.reset(),
+  // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
+  'ensure-plots': async (msg) => {
+    const ids = (msg.plotIds ?? []).slice(0, ENSURE_PLOTS_MAX);
+    const plots = await Promise.all(ids.map((id) => ensurePlot(id)));
+    return ids.filter((_, i) => !plots[i]);
+  },
+  reset: () => {
+    recommendInFlight = null;
+    return store.reset();
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -179,6 +189,7 @@ async function loadPlot(plotId) {
   }
   if (now - (plotFailedAt.get(plotId) ?? 0) < PLOT_RETRY_MS) return cached;
 
+  const { epoch } = await store.load();
   let fresh;
   try {
     fresh = await getPlot(plotId);
@@ -195,6 +206,8 @@ async function loadPlot(plotId) {
     return cached;
   }
   const plot = await store.update((s) => {
+    // 받는 사이 기록 지우기를 했으면 저장하지 않는다.
+    if (s.epoch !== epoch) return fresh;
     // 작품 정보를 새로 받아도 이미 만든 문구는 남긴다.
     s.plots[plotId] = { ...fresh, voice: s.plots[plotId]?.voice };
     return s.plots[plotId];
@@ -302,12 +315,13 @@ async function computeRecommendations(force) {
   const pool = new Map((cached?.pool ?? []).filter((p) => !excluded.has(p.id)).map((p) => [p.id, p]));
   const cursors = { ...(cached?.cursors ?? {}) };
   const add = (plots) => plots.forEach((p) => !excluded.has(p.id) && pool.set(p.id, p));
-  let succeeded = 0;
+  // 후보를 실제로 돌려주는 검색 요청의 성공과 실패를 센다. 작품 수 조회만 성공한 것은 성공으로 치지 않는다.
+  let searched = 0;
   let failed = 0;
-  const attempt = async (request) => {
+  const attempt = async (request, isSearch = true) => {
     try {
       const result = await request();
-      succeeded++;
+      if (isSearch) searched++;
       return result;
     } catch {
       failed++;
@@ -319,7 +333,7 @@ async function computeRecommendations(force) {
   if (!cached?.narrowDone) {
     for (const tags of buildQueries(tasteTags)) {
       if (pool.size >= TARGET_CANDIDATES) break;
-      const count = await attempt(() => countByTags(tags));
+      const count = await attempt(() => countByTags(tags), false);
       const size = fetchSize(count ?? 0);
       if (!size) continue;
       add((await attempt(() => searchByTags(tags, size))) ?? []);
@@ -336,8 +350,8 @@ async function computeRecommendations(force) {
     add(page.plots);
   }
 
-  // 제타가 응답하지 않아 아무것도 못 받았으면 빈 결과를 저장하지 않는다. 저장하면 6시간 동안 빈 추천이 나온다.
-  if (!pool.size && failed && !succeeded) {
+  // 요청이 실패했고 후보가 하나도 없으면 "맞는 작품 없음"이 아니라 오류다. 빈 결과를 저장하지 않는다.
+  if (!pool.size && failed) {
     throw new Error('제타가 응답하지 않아요. 잠시 뒤 다시 시도해 주세요.');
   }
 
@@ -358,6 +372,8 @@ async function computeRecommendations(force) {
     pool: ranked.filter((p) => !shownIds.has(p.id)).slice(0, 200),
   };
   await store.update((s) => {
+    // 계산하는 사이 기록 지우기를 했으면 옛 기록으로 만든 결과를 저장하지 않는다.
+    if (s.epoch !== state.epoch) return;
     s.recommendations = recommendations;
     s.shownAt = shownAt;
   });
@@ -497,7 +513,8 @@ async function pickComeback(state, now, resting, { force }) {
 let cardInFlight = false;
 
 async function cardFor(options = {}) {
-  if (cardInFlight) return null;
+  // 다른 요청을 처리하는 중이면 그렇다고 알려 준다. 콘텐츠 스크립트가 잠시 뒤 다시 묻는다.
+  if (cardInFlight) return { busy: true };
   cardInFlight = true;
   try {
     return await buildCard(options);
@@ -536,10 +553,15 @@ async function buildCard({ force = false } = {}) {
 
   if (!card && slots.recommend) {
     const recs = await getRecommendations(false).catch(() => null);
-    const candidate = recs?.items?.find((p) => !cards.recommendAt[p.id]) ?? (force ? recs?.items?.[0] : null);
-    if (candidate) {
+    // 이미 카드로 보여 준 작품, 그사이 대화를 시작한 작품, 사이드 패널에서 눌러 본 작품은 뺀다.
+    const clicked = new Set(state.recClicks.map((r) => r.plotId));
+    const fresh = (recs?.items ?? []).filter((p) => !cards.recommendAt[p.id] && !state.plays[p.id] && !clicked.has(p.id));
+    const candidates = fresh.length || !force ? fresh : (recs?.items ?? []).slice(0, 1);
+    for (const candidate of candidates.slice(0, MAX_PICK_TRIES)) {
       // 검색 결과에는 캐릭터 사진이 없어서 작품 상세를 받아 캐릭터 얼굴을 쓴다.
       const plot = (await ensurePlot(candidate.id)) ?? candidate;
+      // 그사이 지워진 작품은 건너뛰고 다음 후보를 본다.
+      if (plot.gone) continue;
       const text = firstMeetMessage(plot, now);
       card = {
         kind: 'recommend',
@@ -552,8 +574,7 @@ async function buildCard({ force = false } = {}) {
         url: plotUrl(candidate.id),
         button: '만나러 가기',
       };
-      // 추천 후보가 그사이 지워졌으면 이번에는 카드를 내지 않는다.
-      if (plot.gone) card = null;
+      break;
     }
   }
 
@@ -575,26 +596,25 @@ async function buildCard({ force = false } = {}) {
     }
   }
 
-  if (!card) return null;
-  await store.update((s) => {
-    const c = { ...emptyCards(), ...s.cards };
-    c.lastAt = now;
-    if (card.kind === 'comeback') c.comebackAt[card.plotId] = now;
-    else {
-      c.lastRecommendAt = now;
-      c.recommendAt[card.plotId] = now;
-    }
-    c.events = [...c.events, { kind: card.kind, plotId: card.plotId, action: 'shown', at: now }].slice(-200);
-    s.cards = c;
-  });
+  // 간격과 표시 기록은 여기서 적지 않는다. 콘텐츠 스크립트가 카드를 실제로 그린 뒤 'shown' 을 보내면 그때 적는다.
+  // 답을 기다리는 사이 사용자가 다른 화면으로 넘어가 카드를 그리지 못한 경우에 간격을 써 버리지 않기 위해서다.
   return card;
 }
 
-// 카드를 눌렀는지, 닫았는지 기록한다. 추천 카드를 누르면 추천 전환율에도 넣는다.
+// 카드를 그렸는지, 눌렀는지, 닫았는지 기록한다. 추천 카드를 누르면 추천 전환율에도 넣는다.
 async function recordCardAction({ kind, plotId, action }) {
+  if (!['shown', 'open', 'close'].includes(action) || !['comeback', 'recommend'].includes(kind) || !UUID.test(plotId ?? '')) return;
   const now = Date.now();
   await store.update((s) => {
     const c = { ...emptyCards(), ...s.cards };
+    if (action === 'shown') {
+      c.lastAt = now;
+      if (kind === 'comeback') c.comebackAt[plotId] = now;
+      else {
+        c.lastRecommendAt = now;
+        c.recommendAt[plotId] = now;
+      }
+    }
     c.events = [...c.events, { kind, plotId, action, at: now }].slice(-200);
     s.cards = c;
     if (action === 'open' && kind === 'recommend') {

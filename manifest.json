@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "나의 Zeta MBTI",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "제타에서 실제로 머문 시간으로 내 캐릭터 취향을 알려 주고, 비슷한 작품을 추천하고, 하다가 멈춘 작품의 캐릭터가 먼저 말을 겁니다.",
   "permissions": ["storage", "alarms", "notifications", "sidePanel"],
   "host_permissions": [
