@@ -89,7 +89,15 @@
       const chats = [...item.querySelectorAll('.chat')];
       // 해설보다 캐릭터의 대사를 먼저 보여 준다.
       const speech = chats.find((c) => c.classList.contains('text-white')) ?? chats[0];
-      const text = speech?.textContent.replace(/\s+/g, ' ').trim();
+      if (!speech) return null;
+      // 대사 칸 안에도 기울인 글자로 된 행동 묘사가 섞여 있다. 묘사는 빼고 실제로 한 말만 모은다.
+      const spoken = [...speech.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE || (node.nodeType === Node.ELEMENT_NODE && getComputedStyle(node).fontStyle !== 'italic'))
+        .map((node) => node.textContent)
+        .join(' ');
+      const clean = (value) => value.replace(/\s+/g, ' ').trim();
+      // 말이 없고 묘사뿐이면 묘사를 보여 준다.
+      const text = clean(spoken) || clean(speech.textContent);
       if (!text) return null;
       const name = item.querySelector('span[class*="caption1"]')?.textContent.trim() ?? '';
       return { text: text.slice(0, REPLY_MAX), name: name.length <= 20 ? name : '' };
