@@ -19,39 +19,39 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
       .wrap { position: fixed; ${anchor} z-index: 2147483647;
       font-family: 'Pretendard Variable', 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif; color: #fff; }
     button { font: inherit; color: inherit; }
-    .face { position: relative; display: block; width: 60px; height: 60px; margin-left: auto; padding: 0; border: 0;
+    .face { position: relative; display: block; width: 72px; height: 72px; margin-left: auto; padding: 0; border: 0;
       border-radius: 50%; background: transparent; cursor: pointer; }
     .face img, .face canvas { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; object-fit: cover;
       background: #3e3e42; border: 2px solid #6728ff; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
     /* 메신저의 안 읽은 메시지 표시처럼 얼굴 왼쪽 위에 붙인다 */
-    .unread { position: absolute; top: -4px; left: -4px; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px;
-      border-radius: 10px; background: #ff3b30; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
-    .panel { width: min(320px, calc(100vw - 24px)); max-height: calc(100vh - 170px); margin-bottom: 10px; padding: 14px;
-      box-sizing: border-box; overflow-y: auto; border-radius: 16px; background: #212122;
+    .unread { position: absolute; top: -4px; left: -4px; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 7px;
+      border-radius: 12px; background: #ff3b30; font-size: 14px; font-weight: 700; line-height: 24px; text-align: center; }
+    .panel { width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 180px); margin-bottom: 12px; padding: 18px;
+      box-sizing: border-box; overflow-y: auto; border-radius: 20px; background: #212122;
       box-shadow: 0 12px 32px rgba(0,0,0,.45); animation: up .25s ease-out; }
     @keyframes up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
     [hidden] { display: none !important; }
-    .head { display: flex; align-items: center; gap: 10px; }
-    .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: #3e3e42; }
+    .head { display: flex; align-items: center; gap: 12px; }
+    .avatar { flex: none; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: #3e3e42; }
     .who { flex: 1; min-width: 0; }
-    .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .name { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .badge { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px;
-      background: rgba(62,62,66,.84); color: rgba(255,255,255,.7); font-size: 12px; font-weight: 500; }
-    .close { border: 0; background: transparent; color: rgba(255,255,255,.5); font-size: 18px; cursor: pointer; padding: 4px; }
-    .bubble { margin: 12px 0 6px; padding: 10px 12px; border-radius: 4px 12px 12px 12px;
-      background: rgba(62,62,66,.84); font-size: 14px; line-height: 1.45; }
-    .plot { color: rgba(255,255,255,.5); font-size: 12px; }
-    .go { width: 100%; height: 44px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 12px; border: 0; border-radius: 6px;
-      background: #6728ff; font-size: 15px; font-weight: 500; cursor: pointer; }
-    .recs h2 { margin: 16px 0 4px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.7); }
-    .rec { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 10px;
+      background: rgba(62,62,66,.84); color: rgba(255,255,255,.7); font-size: 13px; font-weight: 500; }
+    .close { border: 0; background: transparent; color: rgba(255,255,255,.5); font-size: 20px; cursor: pointer; padding: 6px; }
+    .bubble { margin: 14px 0 8px; padding: 13px 15px; border-radius: 4px 14px 14px 14px;
+      background: rgba(62,62,66,.84); font-size: 16px; line-height: 1.5; }
+    .plot { color: rgba(255,255,255,.5); font-size: 13px; }
+    .go { width: 100%; height: 50px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 12px; border: 0; border-radius: 6px;
+      background: #6728ff; font-size: 16px; font-weight: 600; cursor: pointer; }
+    .recs h2 { margin: 20px 0 6px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.7); }
+    .rec { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px; border: 0; border-radius: 10px;
       background: transparent; text-align: left; cursor: pointer; }
     .rec:hover { background: rgba(62,62,66,.6); }
-    .rec img, .rec canvas { flex: none; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #3e3e42; }
+    .rec img, .rec canvas { flex: none; width: 52px; height: 52px; border-radius: 10px; object-fit: cover; background: #3e3e42; }
     .rec .text { min-width: 0; }
     .rec .title, .rec .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rec .title { font-size: 14px; font-weight: 500; }
-    .rec .sub { color: rgba(255,255,255,.5); font-size: 12px; }
+    .rec .title { font-size: 15px; font-weight: 500; }
+    .rec .sub { color: rgba(255,255,255,.5); font-size: 13px; }
     :focus-visible { outline: 2px solid #8b5cff; outline-offset: 2px; }
   `;
 
