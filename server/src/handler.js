@@ -1,5 +1,6 @@
-// Lambda 함수 URL 진입점. POST 하나만 받는다.
+// Lambda 함수 URL 진입점. POST 는 문구 만들기, GET 은 카카오톡 공유 페이지다.
 //
+// 문구 만들기:
 // 1. 입력을 검사한다. 정해진 칸 밖의 값이나 너무 긴 값은 거절한다.
 // 2. 같은 내용으로 만든 결과가 있으면 그대로 돌려준다.
 // 3. 없으면 하루 한도를 확인하고 Claude 로 만든다.
@@ -23,6 +24,7 @@ import {
   cacheKey,
   checkLines,
 } from './voice.js';
+import { sharePage } from './share-page.js';
 
 const TABLE = process.env.TABLE_NAME;
 const KEY_PARAM = process.env.ANTHROPIC_KEY_PARAM;
@@ -109,7 +111,15 @@ async function generateFollow(plot, follow) {
 }
 
 export async function handler(event) {
-  if (event.requestContext?.http?.method !== 'POST') return json(405, { error: 'method' });
+  const method = event.requestContext?.http?.method;
+  if (method === 'GET') {
+    return {
+      statusCode: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
+      body: sharePage(process.env.KAKAO_JS_KEY),
+    };
+  }
+  if (method !== 'POST') return json(405, { error: 'method' });
 
   let input;
   try {

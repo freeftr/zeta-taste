@@ -81,3 +81,10 @@ test('이어 쓴 한 줄은 60자까지 받는다', () => {
   assert.equal(checkLines(['가'.repeat(50)], 60).length, 1);
   assert.equal(checkLines(['가'.repeat(50)]).length, 0);
 });
+
+test('공유 페이지는 키가 이상하면 넣지 않는다', async () => {
+  const { sharePage } = await import('../src/share-page.js');
+  assert.ok(sharePage('abc123def456').includes("const KEY = 'abc123def456'"));
+  assert.ok(sharePage("x';alert(1);'").includes("const KEY = ''"));
+  assert.ok(sharePage(undefined).includes("const KEY = ''"));
+});
