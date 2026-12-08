@@ -327,7 +327,7 @@ async function renderRecommend(state, { force = false } = {}) {
 }
 
 // ── 탭: 설정 ────────────────────────────────────────
-// 사용자가 말 걸기를 끄는 설정은 없다. 우리가 보내는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내한다.
+// 캐릭터 팝업과 알림을 켜고 끄는 스위치가 하나 있다. 그 아래에서는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내한다.
 
 function notificationStatus(level) {
   const ok = level === 'granted';
@@ -363,25 +363,17 @@ function switchRow({ title, note, checked, disabled = false, onchange }) {
   );
 }
 
-// 캐릭터 버튼을 끄고 켠다. 기본은 둘 다 켜짐이다.
+// 캐릭터 팝업과 알림을 스위치 하나로 켜고 끈다. 기본은 켜짐이다.
 function dockSettings(settings, fileAccess) {
   return [
-    el('h2', {}, '캐릭터 버튼'),
     switchRow({
-      title: '캐릭터 버튼 보기',
-      note: '마지막에 대화한 캐릭터의 얼굴을 화면 오른쪽 아래에 띄워요.',
-      checked: settings.dock,
-      onchange: (on) => send('set-settings', { settings: { dock: on } }),
-    }),
-    switchRow({
-      title: '다른 사이트에서도 보기',
-      note: '제타가 아닌 사이트에서도 떠요. 버튼을 그리기만 하고 페이지 내용은 읽지 않아요.',
-      checked: settings.dock && settings.anywhere,
-      disabled: !settings.dock,
-      onchange: (on) => send('set-settings', { settings: { anywhere: on } }),
+      title: '캐릭터 팝업 및 알림 활성화',
+      note: '마지막에 대화한 캐릭터가 화면 오른쪽 아래에 떠 있고, 며칠 쉬면 알림으로 말을 걸어요.',
+      checked: settings.enabled,
+      onchange: (on) => send('set-settings', { settings: { enabled: on } }),
     }),
     // 내 컴퓨터의 파일을 연 탭은 크롬에서 따로 허락해야 한다. 확장이 대신 켤 수 없어 방법만 알려 준다.
-    settings.dock && settings.anywhere && !fileAccess
+    settings.enabled && !fileAccess
       ? el('p', { className: 'muted note' }, '내 컴퓨터의 HTML 파일을 연 탭에서도 보려면 chrome://extensions 에서 나의 Zeta MBTI의 세부정보를 열고 "파일 URL에 대한 액세스 허용"을 켜 주세요. 새 탭과 크롬 설정 화면에는 띄울 수 없어요.')
       : null,
   ];
@@ -389,7 +381,6 @@ function dockSettings(settings, fileAccess) {
 
 const RESET_CONFIRM_MS = 5000;
 let resetArmedAt = 0;
-let previewMessage = '';
 
 async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
@@ -426,32 +417,11 @@ async function renderNudge(state) {
     },
   });
 
-  const previewNote = el('p', { className: 'muted note' }, previewMessage);
-  const previewButton = el('button', {
-    className: 'button primary',
-    textContent: '알림 미리보기',
-    onclick: async () => {
-      previewButton.disabled = true;
-      const res = await send('nudge-preview');
-      previewButton.disabled = false;
-      if (!res.ok) previewMessage = `알림을 보내지 못했어요. ${res.error ?? ''}`;
-      else if (!res.result) previewMessage = '1분 넘게 대화한 캐릭터가 생기면 미리볼 수 있어요.';
-      else previewMessage = `${state.plots[res.result]?.characterName ?? '캐릭터'}의 알림을 보냈어요. 안 보이면 위 안내를 확인해 주세요.`;
-      previewNote.textContent = previewMessage;
-    },
-  });
-
   return [
     dockSettings(settings, fileAccess),
 
     el('h2', {}, '알림 상태'),
     notificationStatus(level),
-    el(
-      'div',
-      { className: 'actions' },
-      previewButton,
-    ),
-    previewNote,
 
     el('h2', {}, '아직 기다리고 있어요!'),
     paused.length
@@ -538,7 +508,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     requestedPlots.clear();
     failedPlots.clear();
     resetArmedAt = 0;
-    previewMessage = '';
     clearShareCard();
     render();
     return;

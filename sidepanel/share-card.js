@@ -75,6 +75,8 @@ export async function drawShareCard({ type, tags, character }) {
   // 글꼴을 다 받은 뒤에 그려야 글자 폭이 맞는다. 못 받으면 시스템 글꼴로 그린다.
   await Promise.all([document.fonts.load(font(700, 72)), document.fonts.load(font(500, 36))]).catch(() => {});
   const bitmap = await loadImage(character?.imageUrl);
+  // 제타 로고는 확장에 든 아이콘을 쓴다.
+  const logo = await loadImage(chrome.runtime.getURL('icons/icon128.png'));
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -91,10 +93,24 @@ export async function drawShareCard({ type, tags, character }) {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  // 맨 위: 제타 로고와 이름을 한 줄에 가운데로 둔다.
+  const title = '나의 Zeta MBTI';
   ctx.font = font(600, 34);
-  ctx.fillText('나의 Zeta MBTI', W / 2, 96);
+  const logoSize = 56;
+  const gap = 16;
+  const titleWidth = ctx.measureText(title).width;
+  const startX = (W - (logo ? logoSize + gap : 0) - titleWidth) / 2;
+  if (logo) {
+    ctx.save();
+    roundRect(ctx, startX, 56, logoSize, logoSize, 14);
+    ctx.clip();
+    ctx.drawImage(logo, startX, 56, logoSize, logoSize);
+    ctx.restore();
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.fillText(title, startX + (logo ? logoSize + gap : 0), 96);
+  ctx.textAlign = 'center';
 
   // 가장 오래 함께한 캐릭터
   drawAvatar(ctx, bitmap, W / 2, 300, 140);

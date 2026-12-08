@@ -53,12 +53,11 @@ const handlers = {
   'frame-activity': (_msg, sender) => markFrameActivity(sender),
   'room-links': (msg) => linkRooms(msg.pairs, msg.source),
   'get-recommendations': (msg) => getRecommendations(msg.force),
-  'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
   // 사이드 패널의 순위와 기다리는 캐릭터 카드를 누르면 하던 대화방으로 돌아간다.
   'open-play': (msg) => openPlay(msg.plotId),
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
-  'dock-request': (msg) => dockFor({ anywhere: msg.anywhere === true }),
+  'dock-request': () => dockFor(),
   'open-zeta': (msg) => openZeta(msg.url),
   'dock-image': (msg) => dockImage(msg.url),
   'set-settings': (msg) => setSettings(msg.settings),
@@ -442,6 +441,8 @@ async function checkNudge({ preview = false } = {}) {
   const state = await store.load();
   const now = Date.now();
   if (!preview) {
+    // 설정에서 캐릭터 팝업과 알림을 껐으면 보내지 않는다. 미리보기는 직접 누른 것이라 보낸다.
+    if (!(await store.loadSettings()).enabled) return null;
     if (now - state.lastSeenAt < ACTIVE_NOW_MS) return null;
   }
 
@@ -529,9 +530,9 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
 const DOCK_RECS = 5;
 const DOCK_VOICE_WAIT_MS = 2500;
 
-async function dockFor({ anywhere = false } = {}) {
+async function dockFor() {
   const settings = await store.loadSettings();
-  if (!settings.dock || (anywhere && !settings.anywhere)) return null;
+  if (!settings.enabled) return null;
   const state = await store.load();
   const now = Date.now();
   const cards = { ...emptyCards(), ...state.cards };
@@ -622,10 +623,7 @@ async function injectIntoOpenTabs() {
 }
 
 async function setSettings(patch) {
-  const next = {};
-  if (typeof patch?.dock === 'boolean') next.dock = patch.dock;
-  if (typeof patch?.anywhere === 'boolean') next.anywhere = patch.anywhere;
-  return store.saveSettings(next);
+  return typeof patch?.enabled === 'boolean' ? store.saveSettings({ enabled: patch.enabled }) : store.loadSettings();
 }
 
 chrome.runtime.onInstalled.addListener(async () => {

@@ -1,6 +1,6 @@
 // 제타가 아닌 사이트에서 캐릭터 버튼을 띄운다. 페이지 내용은 읽지 않고, 버튼 하나만 그린다.
 // 제타 안에서와 같이 얼굴이 항상 떠 있다. 다만 스스로 펼쳐지지는 않는다.
-// 설정 탭의 "다른 사이트에서도 보기"를 끄면 서비스 워커가 띄울 것이 없다고 답해 사라진다.
+// 설정 탭에서 캐릭터 팝업과 알림을 끄면 서비스 워커가 띄울 것이 없다고 답해 사라진다.
 
 (() => {
   // 광고 같은 안쪽 프레임에는 그리지 않는다.
@@ -32,7 +32,7 @@
     if (document.visibilityState !== 'visible') return;
     try {
       if (!chrome.runtime?.id) return;
-      const res = await chrome.runtime.sendMessage({ type: 'dock-request', anywhere: true });
+      const res = await chrome.runtime.sendMessage({ type: 'dock-request' });
       if (!res?.ok) return;
       if (!res.result) dock.remove();
       else if (res.result.plotId !== dock.plotId() || !dock.exists()) {

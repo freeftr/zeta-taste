@@ -21,15 +21,15 @@ async function currentKey() {
 // 이 키가 바뀌면 화면을 다시 그려야 한다.
 export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key === SETTINGS_KEY || key.startsWith('state:');
 
-// 캐릭터 버튼 설정. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
-// - dock: 제타 화면에 캐릭터 버튼을 띄운다
-// - anywhere: 제타가 아닌 사이트에서도 띄운다
+// 캐릭터 팝업과 알림을 켜고 끄는 설정 하나. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
+// - enabled: 화면 오른쪽 아래의 캐릭터 팝업을 띄우고, 며칠 쉰 캐릭터의 알림을 보낸다
 const SETTINGS_KEY = 'settings';
-export const DEFAULT_SETTINGS = { dock: true, anywhere: true };
+export const DEFAULT_SETTINGS = { enabled: true };
 
 export async function loadSettings() {
   const { [SETTINGS_KEY]: saved } = await chrome.storage.local.get(SETTINGS_KEY);
-  return { ...DEFAULT_SETTINGS, ...saved };
+  // 옛 버전은 dock 이라는 이름으로 저장했다.
+  return { enabled: saved?.enabled ?? saved?.dock ?? DEFAULT_SETTINGS.enabled };
 }
 
 export async function saveSettings(patch) {
