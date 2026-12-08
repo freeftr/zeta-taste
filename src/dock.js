@@ -181,11 +181,24 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
       $('.recs').hidden = false;
     }
 
+    // 펼칠 때마다 대사를 다시 받는다. 제타 대화방이 열려 있으면 그사이 온 마지막 말로 바뀐다.
+    async function refreshLine() {
+      if (dock.reply) return;
+      try {
+        if (!chrome.runtime?.id) return;
+        const fresh = (await chrome.runtime.sendMessage({ type: 'dock-request' }))?.result;
+        if (fresh?.plotId === dock.plotId && fresh.line) $('.bubble').textContent = fresh.line;
+      } catch {
+        // 확장과 연결이 끊겼으면 처음 받은 대사를 그대로 둔다.
+      }
+    }
+
     function setOpen(open, { auto = false } = {}) {
       $('.panel').hidden = !open;
       $('.face').setAttribute('aria-expanded', String(open));
       if (!open) return;
       loadRecs();
+      refreshLine();
       // 스스로 펼쳐진 것은 읽은 것으로 치지 않는다. 사용자가 직접 열었을 때만 1 을 지운다.
       if (auto) {
         send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'shown' });

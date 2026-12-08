@@ -84,6 +84,34 @@
       return last;
     }
 
+    // 캐릭터가 한 말의 앞부분과 말한 캐릭터의 이름을 뽑는다. 글자가 없으면 null.
+    function readMessage(item) {
+      const chats = [...item.querySelectorAll('.chat')];
+      // 해설보다 캐릭터의 대사를 먼저 보여 준다.
+      const speech = chats.find((c) => c.classList.contains('text-white')) ?? chats[0];
+      const text = speech?.textContent.replace(/\s+/g, ' ').trim();
+      if (!text) return null;
+      const name = item.querySelector('span[class*="caption1"]')?.textContent.trim() ?? '';
+      return { text: text.slice(0, REPLY_MAX), name: name.length <= 20 ? name : '' };
+    }
+
+    // 캐릭터 팝업을 열면 서비스 워커가 "지금 대화의 마지막 말이 뭐냐"고 묻는다. 캐릭터가 한 마지막 말을 돌려준다.
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type !== 'last-message') return false;
+      const items = [...document.querySelectorAll('[role="log"] [data-index]')]
+        .filter((item) => !item.querySelector('.ml-auto .chat'))
+        .sort((a, b) => Number(b.dataset.index) - Number(a.dataset.index));
+      for (const item of items) {
+        const found = readMessage(item);
+        if (found) {
+          sendResponse(found);
+          return false;
+        }
+      }
+      sendResponse(null);
+      return false;
+    });
+
     function check() {
       const item = lastMessage();
       if (!item) return;
@@ -100,15 +128,11 @@
         seenIndex = index;
         return;
       }
-      const chats = [...item.querySelectorAll('.chat')];
-      // 해설보다 캐릭터의 대사를 먼저 보여 준다.
-      const speech = chats.find((c) => c.classList.contains('text-white')) ?? chats[0];
-      const text = speech?.textContent.replace(/\s+/g, ' ').trim();
+      const found = readMessage(item);
       // 아직 글자가 없으면 쓰는 중이다. 다음 변화 때 다시 본다.
-      if (!text) return;
+      if (!found) return;
       seenIndex = index;
-      const name = item.querySelector('span[class*="caption1"]')?.textContent.trim() ?? '';
-      send({ type: 'reply', text: text.slice(0, REPLY_MAX), name: name.length <= 20 ? name : '' });
+      send({ type: 'reply', ...found });
     }
 
     new MutationObserver(() => {
