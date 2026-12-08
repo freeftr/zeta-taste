@@ -22,10 +22,28 @@
   // 페이지를 새로 고치면 새 스크립트가 다시 붙는다.
   const timers = [];
   const every = (fn, ms) => timers.push(setInterval(fn, ms));
+  const IN_FRAME = location.hostname === 'frame.pingpong.ai';
+
+  // 기록을 제타 계정마다 따로 두려고 지금 계정의 ID 를 읽는다.
+  // 제타 웹이 이 브라우저의 저장소(USER_QUERY_SNAPSHOT)에 적어 둔 값이다. 로그인 토큰은 읽지 않고 제타 서버에 묻지도 않는다.
+  // 로그인하지 않은 상태에도 제타가 임시 계정 ID 를 주므로 그 기록도 따로 쌓인다.
+  // ID 는 이 브라우저 안에서 기록을 나누는 데만 쓰고 밖으로 보내지 않는다.
+  const ACCOUNT_ID = new RegExp(`^${UUID}$`, 'i');
+  function accountId() {
+    try {
+      const id = JSON.parse(localStorage.getItem('USER_QUERY_SNAPSHOT'))?.userId;
+      return typeof id === 'string' && ACCOUNT_ID.test(id) ? id.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  }
+
   function send(message) {
     try {
       if (!chrome.runtime?.id) throw new Error('extension context invalidated');
-      chrome.runtime.sendMessage(message).catch(() => {});
+      // 대화 iframe 은 제타와 저장소가 달라 계정을 모른다. 바깥 문서만 계정을 붙인다.
+      const body = IN_FRAME ? message : { ...message, account: accountId() };
+      chrome.runtime.sendMessage(body).catch(() => {});
     } catch {
       timers.forEach(clearInterval);
     }
@@ -33,7 +51,7 @@
 
   // ── 대화 iframe ─────────────────────────────────────
 
-  if (location.hostname === 'frame.pingpong.ai') {
+  if (IN_FRAME) {
     every(() => {
       if (Date.now() - lastActivityAt < TICK_SECONDS * 1000) send({ type: 'frame-activity' });
     }, 10_000);
@@ -41,6 +59,17 @@
   }
 
   // ── 바깥 문서 ───────────────────────────────────────
+
+  // 로그인하거나 로그아웃하면 바로 그 계정의 기록으로 바뀌게 계정을 자주 확인한다.
+  let lastAccount;
+  function reportAccount() {
+    const id = accountId();
+    if (id === lastAccount) return;
+    lastAccount = id;
+    send({ type: 'account' });
+  }
+  reportAccount();
+  every(reportAccount, 3000);
 
   const ROOM_PATH = new RegExp(`/rooms/(${UUID})`, 'i');
   const PLOT_PATH = new RegExp(`/plots/(${UUID})`, 'i');

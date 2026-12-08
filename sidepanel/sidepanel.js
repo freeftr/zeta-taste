@@ -405,7 +405,17 @@ chrome.notifications.onPermissionLevelChanged.addListener(() => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.state && currentTab !== 'recommend') render();
+  if (area !== 'local' || !Object.keys(changes).some(store.isStateKey)) return;
+  // 제타 계정이 바뀌면 다른 사람의 기록이 남아 보이지 않게 어느 탭이든 바로 다시 그린다.
+  if (changes.account) {
+    requestedPlots.clear();
+    failedPlots.clear();
+    resetArmedAt = 0;
+    previewMessage = '';
+    render();
+    return;
+  }
+  if (currentTab !== 'recommend') render();
 });
 
 render();

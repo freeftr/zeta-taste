@@ -3,7 +3,23 @@
 
 import { emptyCards } from './card.js';
 
-const KEY = 'state';
+// 기록은 제타 계정마다 따로 둔다. 한 브라우저에서 계정을 바꾸거나 로그아웃해도 다른 계정의 기록이 보이지 않는다.
+// - account: 지금 제타에 들어와 있는 계정 ID
+// - state:{계정 ID}: 그 계정의 기록
+// - state: 계정을 나누기 전 버전이 남긴 기록. 처음 확인된 계정으로 옮긴다.
+const ACCOUNT_KEY = 'account';
+const LEGACY_KEY = 'state';
+// 제타가 계정 정보를 아직 적어 두지 않았을 때 쓰는 빈 자리
+export const NO_ACCOUNT = 'none';
+const keyOf = (account) => `state:${account}`;
+
+async function currentKey() {
+  const { [ACCOUNT_KEY]: account } = await chrome.storage.local.get(ACCOUNT_KEY);
+  return account ? keyOf(account) : LEGACY_KEY;
+}
+
+// 이 키가 바뀌면 화면을 다시 그려야 한다.
+export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key.startsWith('state:');
 
 function emptyState() {
   return {
@@ -31,32 +47,69 @@ function emptyState() {
 }
 
 export async function load() {
-  const { [KEY]: saved } = await chrome.storage.local.get(KEY);
+  const key = await currentKey();
+  const { [key]: saved } = await chrome.storage.local.get(key);
   const state = { ...emptyState(), ...saved };
   return state;
 }
 
 let queue = Promise.resolve();
 
+// 지금 계정을 바꾼다. 바뀌었으면 true. 쓰기와 같은 줄에 세워, 진행 중인 쓰기가 다른 계정에 들어가지 않게 한다.
+let knownAccount = null;
+export function setAccount(id) {
+  const account = id || NO_ACCOUNT;
+  if (account === knownAccount) return Promise.resolve(false);
+  const run = queue.then(async () => {
+    const key = keyOf(account);
+    const saved = await chrome.storage.local.get([ACCOUNT_KEY, LEGACY_KEY, key]);
+    const previous = saved[ACCOUNT_KEY];
+    knownAccount = account;
+    if (previous === account) return false;
+
+    const changes = { [ACCOUNT_KEY]: account };
+    let migrated = false;
+    if (!saved[key]) {
+      if (!previous && saved[LEGACY_KEY] && account !== NO_ACCOUNT) {
+        changes[key] = saved[LEGACY_KEY];
+        migrated = true;
+      } else {
+        // 설치 ID 는 계정이 바뀌어도 이어 쓴다. 문구 서버의 설치당 하루 한도가 계정 수만큼 늘지 않게 한다.
+        const from = previous ? keyOf(previous) : LEGACY_KEY;
+        const { [from]: old } = await chrome.storage.local.get(from);
+        // epoch 는 계정마다 겹치지 않는 값으로 시작한다. 앞 계정에서 시작한 계산이 이 계정에 결과를 써 넣지 않게 한다.
+        changes[key] = { ...emptyState(), epoch: Date.now(), clientId: old?.clientId ?? null };
+      }
+    }
+    await chrome.storage.local.set(changes);
+    if (migrated) await chrome.storage.local.remove(LEGACY_KEY);
+    return true;
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
 // fn 은 state 를 직접 고친다. 반환값은 그대로 돌려준다.
 export function update(fn) {
   const run = queue.then(async () => {
-    const state = await load();
+    const key = await currentKey();
+    const { [key]: saved } = await chrome.storage.local.get(key);
+    const state = { ...emptyState(), ...saved };
     const result = await fn(state);
-    await chrome.storage.local.set({ [KEY]: state });
+    await chrome.storage.local.set({ [key]: state });
     return result;
   });
   queue = run.catch(() => {});
   return run;
 }
 
-// 기록을 모두 지운다. 옛 버전이 남긴 키까지 지우려고 통째로 바꾼다.
+// 지금 계정의 기록을 모두 지운다. 옛 버전이 남긴 키까지 지우려고 통째로 바꾼다.
 // 설치 ID 는 남긴다. 제타 계정과 연결되지 않는 값이고, 지우면 문구 서버의 설치당 하루 한도가 풀린다.
 export async function reset() {
   await update((state) => {
     const { clientId, epoch = 0 } = state;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, emptyState(), { clientId, epoch: epoch + 1 });
+    Object.assign(state, emptyState(), { clientId, epoch: Math.max(epoch + 1, Date.now()) });
   });
 }
 

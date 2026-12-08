@@ -70,12 +70,25 @@ const handlers = {
     recommendInFlight = null;
     return store.reset();
   },
+  // 계정이 바뀌었다는 것만 알리는 메시지. 계정 처리는 아래에서 모든 메시지에 똑같이 한다.
+  account: () => true,
 };
+
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// 제타 페이지가 보낸 메시지에는 지금 계정 ID 가 붙어 있다. 기록을 읽거나 쓰기 전에 그 계정으로 맞춘다.
+async function useAccount(msg, sender) {
+  if (!('account' in msg) || !sender.tab?.url?.startsWith('https://zeta-ai.io/')) return;
+  const id = ACCOUNT_ID.test(String(msg.account)) ? msg.account : null;
+  // 계정이 바뀌면 앞 계정으로 하던 추천 계산을 이어 쓰지 않는다.
+  if (await store.setAccount(id)) recommendInFlight = null;
+}
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
-  Promise.resolve(handler(msg, sender))
+  useAccount(msg, sender)
+    .then(() => handler(msg, sender))
     .then((result) => sendResponse({ ok: true, result }))
     .catch((error) => sendResponse({ ok: false, error: String(error?.message ?? error) }));
   return true; // 비동기 응답
