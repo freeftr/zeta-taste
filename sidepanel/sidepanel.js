@@ -282,6 +282,21 @@ function shareSection(state, type) {
     }
   };
 
+  // X: 글쓰기 창을 새 탭으로 열고 카드 그림을 첨부해 둔다. 올리기는 사용자가 직접 누른다.
+  const postToX = async () => {
+    say('X 글쓰기 창을 여는 중이에요...');
+    const copied = await copy();
+    const dataUrl = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(shareCard.blob);
+    });
+    const res = await send('share-x', { dataUrl, text: `나는 ${type.name}! #나의ZetaMBTI` });
+    if (res.ok && res.result?.attached) say('X 글쓰기 창에 카드를 넣어 두었어요. 올리기만 누르면 돼요.');
+    else say(copied ? 'X 글쓰기 창을 열었어요. 카드가 안 보이면 붙여 넣어 주세요.' : 'X 글쓰기 창을 열었어요. 이미지 저장으로 받은 파일을 올려 주세요.');
+  };
+
   const target = (label, url, hint) =>
     el('button', {
       className: 'button small',
@@ -309,7 +324,7 @@ function shareSection(state, type) {
         'div',
         { className: 'actions share-targets' },
         el('button', { className: 'button small', onclick: kakao }, '카카오톡'),
-        target('X', `https://x.com/intent/post?text=${encodeURIComponent(SHARE_TEXT)}`, '복사했어요. X 글쓰기 창에 붙여 넣어 주세요.'),
+        el('button', { className: 'button small', onclick: postToX }, 'X'),
         target('인스타그램', 'https://www.instagram.com/', '인스타 스토리는 휴대폰에서만 올릴 수 있어요. 이미지 저장으로 받아 휴대폰에서 올려 주세요.'),
         canSystemShare && el('button', { className: 'button small', onclick: systemShare }, '다른 앱'),
       ),

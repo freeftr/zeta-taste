@@ -67,6 +67,7 @@ const handlers = {
   'dock-read': (msg) => markDockRead(msg.plotId),
   'card-action': (msg) => recordCardAction(msg),
   'share-kakao': (msg) => shareKakao(msg),
+  'share-x': (msg) => shareX(msg),
   // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
   'ensure-plots': async (msg) => {
     const ids = (msg.plotIds ?? []).slice(0, ENSURE_PLOTS_MAX);
@@ -94,7 +95,7 @@ async function useAccount(msg, sender) {
 }
 
 // 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 탭에서 온 것은 받지 않는다.
-const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-kakao']);
+const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-kakao', 'share-x']);
 // 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
 const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
 const fromZeta = (sender) => /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(sender.url ?? sender.tab?.url ?? '');
@@ -821,14 +822,13 @@ async function recordCardAction({ kind, plotId, action }) {
 // 다 열리면 그 페이지에 카드 그림을 직접 넘긴다. 그림은 그 탭에서 카카오로 바로 올라간다.
 const SHARE_PAGE_TIMEOUT_MS = 15_000;
 
-async function shareKakao({ dataUrl, title, description, width, height }) {
-  if (!VOICE_SERVER_URL) throw new Error('공유 페이지 주소가 없습니다.');
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) throw new Error('그림이 없습니다.');
-  const tab = await chrome.tabs.create({ url: VOICE_SERVER_URL });
+// 새 탭을 열고 다 열릴 때까지 기다린다.
+async function openAndWait(url) {
+  const tab = await chrome.tabs.create({ url });
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
-      reject(new Error('공유 페이지가 열리지 않았습니다.'));
+      reject(new Error('페이지가 열리지 않았습니다.'));
     }, SHARE_PAGE_TIMEOUT_MS);
     const listener = (id, info) => {
       if (id !== tab.id || info.status !== 'complete') return;
@@ -838,9 +838,45 @@ async function shareKakao({ dataUrl, title, description, width, height }) {
     };
     chrome.tabs.onUpdated.addListener(listener);
   });
+  return chrome.tabs.get(tab.id);
+}
+
+// ── X 공유 ───────────────────────────────────────────
+// X 글쓰기 주소는 글자만 받는다. 그래서 글쓰기 창이 열리면 그 창의 파일 칸에 카드 그림을 넣어 둔다.
+// 글을 올리는 것은 사용자가 직접 누른다. 그림을 못 넣으면 사용자가 복사해 둔 그림을 붙여 넣는다.
+async function shareX({ dataUrl, text }) {
+  const tab = await openAndWait(`https://x.com/intent/post?text=${encodeURIComponent(String(text ?? '').slice(0, 200))}`);
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return { attached: false };
+  // 로그인 화면 같은 다른 주소로 옮겨 갔으면 넣지 않는다.
+  if (!/^https:\/\/(x|twitter)\.com\//.test(tab.url ?? '')) return { attached: false };
+  const [injected] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: async (image) => {
+      // 글쓰기 창은 늦게 그려진다. 파일 칸이 나올 때까지 잠깐 기다린다.
+      let input = null;
+      for (let i = 0; i < 40 && !input; i++) {
+        input = document.querySelector('input[data-testid="fileInput"]');
+        if (!input) await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      if (!input) return false;
+      const blob = await (await fetch(image)).blob();
+      const files = new DataTransfer();
+      files.items.add(new File([blob], 'zeta-mbti.png', { type: blob.type }));
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    args: [dataUrl],
+  });
+  return { attached: Boolean(injected?.result) };
+}
+
+async function shareKakao({ dataUrl, title, description, width, height }) {
+  if (!VOICE_SERVER_URL) throw new Error('공유 페이지 주소가 없습니다.');
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) throw new Error('그림이 없습니다.');
+  const tab = await openAndWait(VOICE_SERVER_URL);
   // 그 사이 탭이 다른 주소로 옮겨 갔으면 넘기지 않는다.
-  const current = await chrome.tabs.get(tab.id);
-  if (!current.url?.startsWith(VOICE_SERVER_URL)) throw new Error('공유 페이지가 아닙니다.');
+  if (!tab.url?.startsWith(VOICE_SERVER_URL)) throw new Error('공유 페이지가 아닙니다.');
   await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     world: 'MAIN',
