@@ -13,14 +13,14 @@
       <h1>나의 Zeta MBTI</h1>
     </header>
 
-    <nav role="tablist">
-      <button role="tab" data-tab="ranking" aria-selected="true">순위</button>
-      <button role="tab" data-tab="taste">Zeta MBTI</button>
-      <button role="tab" data-tab="recommend">추천</button>
-      <button role="tab" data-tab="nudge">알림 설정</button>
+    <nav role="tablist" aria-label="나의 Zeta MBTI">
+      <button role="tab" id="tab-ranking" data-tab="ranking" aria-selected="true" aria-controls="view">순위</button>
+      <button role="tab" id="tab-taste" data-tab="taste" aria-controls="view" tabindex="-1">Zeta MBTI</button>
+      <button role="tab" id="tab-recommend" data-tab="recommend" aria-controls="view" tabindex="-1">추천</button>
+      <button role="tab" id="tab-nudge" data-tab="nudge" aria-controls="view" tabindex="-1">알림 설정</button>
     </nav>
 
-    <main id="view"></main>
+    <main id="view" role="tabpanel" aria-labelledby="tab-ranking"></main>
 
     <script type="module" src="sidepanel.js"></script>
   </body>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nudgeMessage, pickNudge, speechLevel } from '../src/nudge.js';
+import { calendarDaysSince, daysSince, nudgeMessage, pickNudge, speechLevel } from '../src/nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;
@@ -57,4 +57,29 @@ test('쉰 날이 0일이면 일수가 들어간 문구는 쓰지 않는다', () 
   for (let seed = 0; seed < 8; seed++) {
     assert.ok(!nudgeMessage(plot, 0, seed).message.includes('0일째'));
   }
+});
+
+test('말투 판정: 반말 니까, 명사 요, 이모지로 끝나는 존댓말', () => {
+  assert.equal(speechLevel('그러니까 내 말 들어.'), 'casual');
+  assert.equal(speechLevel('무엇이든 해결해드립니다!'), 'polite');
+  assert.equal(speechLevel('황후가 그렇게 억울합니까?'), 'polite');
+  assert.equal(speechLevel('너는 내게 필요.'), 'casual');
+  assert.equal(speechLevel('같이 가요 ㅎㅎ 💜'), 'polite');
+  assert.equal(speechLevel('어서 오세요」'), 'polite');
+});
+
+test('서버 문구가 전부 일수 문구이고 0일째면 서버가 판단한 말투의 템플릿을 쓴다', () => {
+  const plot = { characterName: '서휘', name: '妬戀', line: '줄거리다.', voice: { speech: 'polite', lines: ['{days}일째입니다.'] } };
+  assert.ok(['왜 안 오세요?', '저 잊으신 건 아니죠?', '우리 이야기가 아직 남았어요.'].includes(nudgeMessage(plot, 0, 0).message));
+});
+
+test('기록이 미래 시각이어도 지난 날이 음수가 되지 않는다', () => {
+  assert.equal(daysSince(now + 2 * 60 * 60 * 1000, now), 0);
+});
+
+test('화면용 날짜는 자정 기준이라 어젯밤 대화는 어제다', () => {
+  const today = new Date(2026, 11, 8, 9, 0).getTime();
+  const lastNight = new Date(2026, 11, 7, 23, 30).getTime();
+  assert.equal(daysSince(lastNight, today), 0);
+  assert.equal(calendarDaysSince(lastNight, today), 1);
 });

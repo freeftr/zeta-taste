@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { characterTexts, introExcerpt, matchesGender, preferredGender, voiceRequest } from '../src/voice.js';
+import { characterTexts, clipText, introExcerpt, matchesGender, preferredGender, voiceRequest } from '../src/voice.js';
 import { nudgeMessage } from '../src/nudge.js';
 
 test('첫 장면에서 따옴표 안 대사를 먼저 모은다', () => {
@@ -51,4 +51,16 @@ test('오래 머문 캐릭터의 성별이 한쪽으로 70% 넘게 쏠리면 그
   assert.equal(preferredGender({ a: { seconds: 600 }, b: { seconds: 400 } }, plots), 'any');
   assert.equal(preferredGender({ b: { seconds: 100 }, c: { seconds: 9000 }, d: { seconds: 9000 } }, plots), 'female');
   assert.equal(preferredGender({ c: { seconds: 100 } }, plots), 'any');
+});
+
+test('이모지가 반으로 잘리지 않는다', () => {
+  const cut = clipText('가'.repeat(29) + '😀', 30);
+  assert.equal(cut, '가'.repeat(29));
+  assert.ok(cut.isWellFormed());
+});
+
+test('따옴표 짝이 어긋나면 묘사를 대사로 뽑지 않는다', () => {
+  const text = '"안녕. *그가 웃으며 다가온다.* 오늘은 어디 가? 같이 갈래?';
+  assert.ok(!introExcerpt([text]).includes('/'));
+  assert.ok(introExcerpt([text]).startsWith('"안녕') || introExcerpt([text]).startsWith('안녕'));
 });

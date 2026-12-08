@@ -43,3 +43,9 @@ test('상위 태그 두 개로 타입 이름을 짓는다', () => {
   assert.equal(type.focus, '한 우물형');
   assert.equal(describeType([]), null);
 });
+
+test('# 뒤 공백, 전각 문자, 작품 수 0 인 태그', () => {
+  assert.equal(normalizeTag('# 인외'), '인외');
+  assert.equal(normalizeTag('＃ＢＬ'), 'bl');
+  assert.equal(tagWeight(0), tagWeight(undefined));
+});

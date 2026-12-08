@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueries, buildRefillQueries, fetchSize, pickVariety, pruneShown, rankCandidates, SHOWN_TTL_MS } from '../src/recommend.js';
+import { buildQueries, buildRefillQueries, fetchSize, pickVariety, pruneShown, rankCandidates, SHOWN_TTL_MS, tasteKeyOf } from '../src/recommend.js';
 
 const taste = [
   { tag: '인외', share: 0.6 },
@@ -90,4 +90,9 @@ test('보여 준 작품 기록은 14일이 지나면 지운다', () => {
   const now = 100 * SHOWN_TTL_MS;
   const kept = pruneShown({ old: now - SHOWN_TTL_MS - 1, recent: now - 1000 }, now);
   assert.deepEqual(Object.keys(kept), ['recent']);
+});
+
+test('추천 캐시 키는 상위 태그 순서가 바뀌어도 같다', () => {
+  assert.equal(tasteKeyOf(['a', 'b', 'c', 'd', 'e']), tasteKeyOf(['d', 'c', 'b', 'a', 'z']));
+  assert.notEqual(tasteKeyOf(['a', 'b', 'c', 'd']), tasteKeyOf(['a', 'b', 'c', 'x']));
 });

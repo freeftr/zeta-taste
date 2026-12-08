@@ -9,10 +9,13 @@ const UNKNOWN_IDF = 1.5;
 const MIN_IDF = 0.1;
 
 export function normalizeTag(raw) {
+  // NFKC 로 전각 ＃ 와 전각 영문을 맞춘다. "# 인외" 처럼 # 뒤에 공백이 낀 태그도 있어 # 를 뗀 뒤 한 번 더 다듬는다.
   return String(raw ?? '')
-    .normalize('NFC')
+    .normalize('NFKC')
+    .replace(/\u200b/g, '')
     .trim()
     .replace(/^#+/, '')
+    .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
 }
@@ -30,7 +33,9 @@ export function cleanTags(hashtags, creatorNames = []) {
 
 // 흔한 태그일수록 취향을 덜 설명한다. hl(약 20만 작품)은 0.9, 인외(약 4만)는 2.6 정도가 된다.
 export function tagWeight(count) {
-  if (count == null) return UNKNOWN_IDF;
+  // 작품 수를 모르거나 0 으로 온 태그(검색이 실패했거나 방금 생긴 태그)는 기본 가중치로 본다.
+  // 0 을 그대로 쓰면 가중치가 13 까지 올라 다른 태그를 압도한다.
+  if (!(count > 0)) return UNKNOWN_IDF;
   return Math.max(MIN_IDF, Math.log(TOTAL_PLOTS_ESTIMATE / (count + 1)));
 }
 

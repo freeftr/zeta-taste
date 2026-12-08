@@ -10,11 +10,18 @@ const WEB = 'https://zeta-ai.io/ko';
 export const plotUrl = (plotId) => `${WEB}/plots/${plotId}/profile`;
 export const roomUrl = (roomId) => `${WEB}/rooms/${roomId}`;
 
+// 제타가 느리면 추천이나 카드가 끝없이 기다리지 않게 요청마다 시간 제한을 둔다.
+const TIMEOUT_MS = 8000;
+
+// status 로 "없는 작품(404, 403)"과 "잠깐 실패(5xx, 시간 초과)"를 구분할 수 있게 한다.
 async function get(path) {
-  const res = await fetch(`${API}${path}`);
-  if (!res.ok) throw new Error(`제타 API ${res.status}: ${path}`);
+  const res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw Object.assign(new Error(`제타 API ${res.status}: ${path}`), { status: res.status });
   return res.json();
 }
+
+// 지워졌거나 비공개가 된 작품인지
+export const isGone = (error) => error?.status === 404 || error?.status === 403 || error?.status === 410;
 
 // 상세 조회와 검색 결과의 모양이 조금 달라서 하나로 맞춘다.
 export function normalizePlot(plot) {

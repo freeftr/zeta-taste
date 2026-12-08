@@ -132,9 +132,24 @@ button.card:hover {
   background: var(--badge);
 }
 
+.card .noimg {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: var(--badge);
+}
+
 .card .body {
   flex: 1;
   min-width: 0;
+}
+
+/* 긴 작품 이름은 한 줄로 줄인다. 전체 이름은 마우스를 올리면 보인다. */
+.card .body .muted {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .card .title {
@@ -299,4 +314,18 @@ button.card:hover {
 
 .notice .muted {
   margin-top: 4px;
+}
+
+.note {
+  margin-top: 10px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid #8b5cff;
+  outline-offset: 2px;
 }

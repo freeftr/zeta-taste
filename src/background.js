@@ -2,7 +2,7 @@
 
 import * as store from './store.js';
 import { isWatching } from './activity.js';
-import { countByTags, getPlot, getTagCount, plotUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
+import { countByTags, getPlot, getTagCount, isGone, plotUrl, roomUrl, searchByTags, searchPage } from './zeta-api.js';
 import { computeTaste } from './taste.js';
 import {
   buildQueries,
@@ -16,8 +16,10 @@ import {
   REFILL_BELOW,
   SHOW_COUNT,
   TARGET_CANDIDATES,
+  tasteKeyOf,
 } from './recommend.js';
-import { daysSince, nudgeMessage, pickNudge } from './nudge.js';
+import { daysSince, firstMeetMessage, IDLE_DAYS, nudgeMessage, pickNudge } from './nudge.js';
+import { cardSlots, emptyCards } from './card.js';
 import { matchesGender, preferredGender, VOICE_SERVER_URL, voiceRequest } from './voice.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,25 +29,33 @@ const RECOMMEND_CACHE_MS = 6 * 60 * 60 * 1000;
 // 지금 제타를 하고 있으면 방해하지 않는다.
 const ACTIVE_NOW_MS = 10 * 60 * 1000;
 const NUDGE_ALARM = 'nudge-check';
+// 알림과 추천 클릭 기록은 최근 것만 남긴다.
+const MAX_HISTORY = 300;
 
 chrome.runtime.onInstalled.addListener(setup);
 chrome.runtime.onStartup.addListener(setup);
 
 function setup() {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-  chrome.alarms.create(NUDGE_ALARM, { periodInMinutes: 60 });
 }
+
+// 서비스 워커가 뜰 때마다 알람이 살아 있는지 확인한다. 확장을 새로 고치거나 알람이 지워진 경우에도 다시 건다.
+chrome.alarms.get(NUDGE_ALARM, (alarm) => {
+  if (!alarm) chrome.alarms.create(NUDGE_ALARM, { periodInMinutes: 60 });
+});
 
 // ── 메시지 ──────────────────────────────────────────
 
 const handlers = {
   tick: (msg, sender) => recordTick(msg, sender),
   'frame-activity': (_msg, sender) => markFrameActivity(sender),
-  'room-links': (msg) => linkRooms(msg.pairs),
+  'room-links': (msg) => linkRooms(msg.pairs, msg.source),
   'get-recommendations': (msg) => getRecommendations(msg.force),
   'nudge-preview': () => checkNudge({ preview: true }),
   'open-recommendation': (msg) => openRecommendation(msg.plotId),
-  'ensure-plots': (msg) => Promise.all((msg.plotIds ?? []).map((id) => ensurePlot(id).catch(() => null))),
+  'card-request': (msg) => cardFor({ force: msg.force }),
+  'card-action': (msg) => recordCardAction(msg),
+  'ensure-plots': (msg) => Promise.all((msg.plotIds ?? []).slice(0, 20).map((id) => ensurePlot(id))),
   reset: () => store.reset(),
 };
 
@@ -90,16 +100,21 @@ async function recordTick({ seconds, roomId, activeAt }, sender) {
 
 // 시간이 쌓인 작품은 작품 정보와 말투 문구, 성별을 미리 받아 둔다. 성별은 말을 걸 캐릭터를 정하는 데 쓴다.
 async function prepare(plotId) {
-  await ensureVoice(await ensurePlot(plotId));
+  const plot = await ensurePlot(plotId);
+  if (plot && !plot.gone) await ensureVoice(plot);
 }
 
 // 대화 목록이나 작품 소개 페이지에서 알게 된 "대화방 → 작품" 짝을 저장한다.
-async function linkRooms(pairs = []) {
+// source 가 'nav'(작품 소개에서 대화방으로 넘어옴)면 이미 짝이 있는 대화방은 덮어쓰지 않는다.
+// 다른 작품 소개를 보다가 뒤로 가기로 대화방에 돌아온 경우에도 같은 신호가 오기 때문이다.
+// 대화 목록('list')에서 본 짝은 화면에 그려진 사실이라 덮어쓴다.
+async function linkRooms(pairs = [], source = 'list') {
   const valid = pairs.filter((p) => UUID.test(p.roomId) && UUID.test(p.plotId));
   const merged = await store.update((s) => {
     const touched = [];
     for (const { roomId, plotId } of valid) {
       if (s.rooms[roomId] === plotId) continue;
+      if (source === 'nav' && s.rooms[roomId]) continue;
       s.rooms[roomId] = plotId;
       if (mergeRoomInto(s, roomId, plotId)) touched.push(plotId);
     }
@@ -133,13 +148,52 @@ function markReturned(s, now) {
 
 // ── 작품 정보 ────────────────────────────────────────
 
-async function ensurePlot(plotId) {
+// 지워졌거나 비공개가 된 작품은 하루 동안, 잠깐 실패한 작품은 10분 동안 다시 묻지 않는다.
+const GONE_RETRY_MS = DAY;
+const PLOT_RETRY_MS = 10 * 60 * 1000;
+const plotFailedAt = new Map();
+const plotInFlight = new Map();
+
+/**
+ * 작품 정보를 캐시에서 주거나 새로 받는다. 던지지 않는다.
+ * @returns 작품 정보. 지워진 작품은 { gone: true } 가 붙는다. 한 번도 못 받았으면 null.
+ */
+function ensurePlot(plotId) {
+  // 같은 작품을 동시에 여러 곳에서 찾아도 요청은 한 번만 보낸다.
+  if (!plotInFlight.has(plotId)) {
+    plotInFlight.set(plotId, loadPlot(plotId).finally(() => plotInFlight.delete(plotId)));
+  }
+  return plotInFlight.get(plotId);
+}
+
+async function loadPlot(plotId) {
   const { plots } = await store.load();
-  const cached = plots[plotId];
-  // 첫 장면이나 캐릭터 사진이 없는 옛 캐시는 다시 받는다.
-  const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined;
-  if (complete && Date.now() - cached.fetchedAt < PLOT_CACHE_MS) return cached;
-  const fresh = await getPlot(plotId);
+  const cached = plots[plotId] ?? null;
+  const now = Date.now();
+  if (cached?.gone) {
+    if (now - cached.fetchedAt < GONE_RETRY_MS) return cached;
+  } else {
+    // 첫 장면이나 캐릭터 사진이 없는 옛 캐시는 다시 받는다.
+    const complete = cached?.intro !== undefined && cached?.characterImageUrl !== undefined;
+    if (complete && now - cached.fetchedAt < PLOT_CACHE_MS) return cached;
+  }
+  if (now - (plotFailedAt.get(plotId) ?? 0) < PLOT_RETRY_MS) return cached;
+
+  let fresh;
+  try {
+    fresh = await getPlot(plotId);
+  } catch (error) {
+    if (isGone(error)) {
+      // 이름과 사진은 화면에 계속 보여 줄 수 있게 남기고, 사라졌다는 표시만 붙인다.
+      return store.update((s) => {
+        s.plots[plotId] = { ...s.plots[plotId], id: plotId, gone: true, fetchedAt: now };
+        return s.plots[plotId];
+      });
+    }
+    // 제타가 잠깐 실패한 것이면 옛 캐시를 그대로 쓴다.
+    plotFailedAt.set(plotId, now);
+    return cached;
+  }
   const plot = await store.update((s) => {
     // 작품 정보를 새로 받아도 이미 만든 문구는 남긴다.
     s.plots[plotId] = { ...fresh, voice: s.plots[plotId]?.voice };
@@ -160,17 +214,23 @@ async function clientId() {
 
 // 문구 서버에서 캐릭터 말투 문구와 성별을 받아 작품 정보에 붙인다.
 // 서버가 없거나 실패하면 그대로 두고, 말 걸기는 템플릿 문구로 나간다.
-// 서버가 실패한 작품은 한동안 다시 묻지 않는다. 시간이 15초마다 쌓일 때마다 서버를 부르지 않게 한다.
+// 서버가 실패한 작품은 한 시간 동안 다시 묻지 않는다. 시간이 15초마다 쌓일 때마다 서버를 부르지 않게 한다.
+// 실패 시각은 저장소에 남긴다. 메모리에만 두면 서비스 워커가 다시 뜰 때마다 풀린다.
 const VOICE_RETRY_MS = 60 * 60 * 1000;
-const voiceTriedAt = new Map();
+// 서버가 "이 작품으로는 문구를 못 만든다"(422)고 한 작품은 이틀 뒤 다시 묻는다. 서버는 그 판단을 하루만 기억한다.
+const VOICE_UNAVAILABLE_MS = 2 * DAY;
+const voiceInFlight = new Set();
 
 async function ensureVoice(plot) {
-  if (!VOICE_SERVER_URL) return plot;
-  if (plot.voice && Date.now() - plot.voice.fetchedAt < VOICE_CACHE_MS) return plot;
-  if (Date.now() - (voiceTriedAt.get(plot.id) ?? 0) < VOICE_RETRY_MS) return plot;
-  voiceTriedAt.set(plot.id, Date.now());
+  if (!VOICE_SERVER_URL || !plot || plot.gone) return plot;
+  const now = Date.now();
+  const ttl = plot.voice?.unavailable ? VOICE_UNAVAILABLE_MS : VOICE_CACHE_MS;
+  if (plot.voice && now - plot.voice.fetchedAt < ttl) return plot;
+  if (now - (plot.voiceFailedAt ?? 0) < VOICE_RETRY_MS) return plot;
+  if (voiceInFlight.has(plot.id)) return plot;
+  voiceInFlight.add(plot.id);
 
-  let voice;
+  let voice = null;
   try {
     const res = await fetch(VOICE_SERVER_URL, {
       method: 'POST',
@@ -178,15 +238,17 @@ async function ensureVoice(plot) {
       body: JSON.stringify(voiceRequest(await clientId(), plot)),
       signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
     });
-    if (res.ok) voice = { ...(await res.json()), fetchedAt: Date.now() };
-    // 422 는 서버가 이 작품으로는 문구를 못 만든다는 뜻이라 한동안 다시 묻지 않는다.
-    else if (res.status === 422) voice = { unavailable: true, fetchedAt: Date.now() };
-    else return plot;
+    if (res.ok) voice = { ...(await res.json()), fetchedAt: now };
+    else if (res.status === 422) voice = { unavailable: true, fetchedAt: now };
   } catch {
-    return plot;
+    // 아래에서 실패 시각을 남긴다.
+  } finally {
+    voiceInFlight.delete(plot.id);
   }
   return store.update((s) => {
-    s.plots[plot.id] = { ...s.plots[plot.id], voice };
+    if (!s.plots[plot.id]) return plot;
+    if (voice) s.plots[plot.id] = { ...s.plots[plot.id], voice, voiceFailedAt: undefined };
+    else s.plots[plot.id].voiceFailedAt = now;
     return s.plots[plot.id];
   });
 }
@@ -197,7 +259,8 @@ async function ensureTagCounts(tags) {
   const missing = tags.filter((t) => !tagCounts[t] || now - tagCounts[t].fetchedAt > TAG_COUNT_CACHE_MS);
   for (const tag of missing) {
     const count = await getTagCount(tag).catch(() => null);
-    if (count == null) continue;
+    // 0 은 검색이 실패했거나 방금 생긴 태그일 수 있어 저장하지 않는다.
+    if (!count) continue;
     await store.update((s) => {
       s.tagCounts[tag] = { count, fetchedAt: now };
     });
@@ -206,35 +269,60 @@ async function ensureTagCounts(tags) {
 
 // ── 추천 ────────────────────────────────────────────
 
-async function getRecommendations(force = false) {
+// 추천 계산은 제타 검색을 여러 번 부른다. 사이드 패널과 카드가 동시에 요청해도 한 번만 돌게 한다.
+let recommendInFlight = null;
+
+function getRecommendations(force = false) {
+  if (recommendInFlight) {
+    // 다시 찾기는 진행 중인 계산이 끝난 뒤 이어서 돈다. 그 밖의 요청은 진행 중인 결과를 같이 쓴다.
+    return force ? recommendInFlight.catch(() => null).then(() => getRecommendations(true)) : recommendInFlight;
+  }
+  recommendInFlight = computeRecommendations(force).finally(() => {
+    recommendInFlight = null;
+  });
+  return recommendInFlight;
+}
+
+async function computeRecommendations(force) {
   const state = await store.load();
   const plays = store.resolvedPlays(state);
   const taste = computeTaste(plays, state.plots, store.tagCountMap(state));
-  if (!taste.length) return { items: [], searches: [] };
+  // 대화 기록이 없어 취향을 모르는 것과, 찾았는데 없는 것을 구분한다.
+  if (!taste.length) return { items: [], noTaste: true };
 
   const tasteTags = taste.map((t) => t.tag);
-  const tasteKey = tasteTags.slice(0, QUERY_TAGS).join(',');
+  const tasteKey = tasteKeyOf(tasteTags);
   const now = Date.now();
   const cached = state.recommendations?.tasteKey === tasteKey ? state.recommendations : null;
-  if (cached?.items && !force && now - cached.at < RECOMMEND_CACHE_MS) return cached;
+  if (cached?.items?.length && !force && now - cached.at < RECOMMEND_CACHE_MS) return cached;
 
-  // 이미 대화한 작품과 최근 보여 준 작품은 후보에서 뺀다.
-  const shownAt = pruneShown(cached?.shownAt, now);
+  // 이미 대화한 작품과 최근 보여 준 작품은 후보에서 뺀다. 보여 준 기록은 취향이 바뀌어도 이어 쓴다.
+  const shownAt = pruneShown({ ...state.recommendations?.shownAt, ...state.shownAt }, now);
   const excluded = new Set([...Object.keys(plays), ...Object.keys(shownAt)]);
   const pool = new Map((cached?.pool ?? []).filter((p) => !excluded.has(p.id)).map((p) => [p.id, p]));
   const cursors = { ...(cached?.cursors ?? {}) };
-  const searches = cached?.searches ?? [];
   const add = (plots) => plots.forEach((p) => !excluded.has(p.id) && pool.set(p.id, p));
+  let succeeded = 0;
+  let failed = 0;
+  const attempt = async (request) => {
+    try {
+      const result = await request();
+      succeeded++;
+      return result;
+    } catch {
+      failed++;
+      return null;
+    }
+  };
 
   // 처음에는 좁은 조합부터 검색해 취향이 가장 잘 맞는 후보를 모은다.
-  if (!cached) {
+  if (!cached?.narrowDone) {
     for (const tags of buildQueries(tasteTags)) {
       if (pool.size >= TARGET_CANDIDATES) break;
-      const count = await countByTags(tags).catch(() => 0);
-      const size = fetchSize(count);
+      const count = await attempt(() => countByTags(tags));
+      const size = fetchSize(count ?? 0);
       if (!size) continue;
-      add(await searchByTags(tags, size).catch(() => []));
-      searches.push({ tags, count });
+      add((await attempt(() => searchByTags(tags, size))) ?? []);
     }
   }
 
@@ -242,10 +330,15 @@ async function getRecommendations(force = false) {
   const refill = buildRefillQueries(tasteTags).filter((tags) => cursors[queryKey(tags)] !== null);
   for (let i = 0; pool.size < REFILL_BELOW && i < refill.length; i++) {
     const key = queryKey(refill[i]);
-    const page = await searchPage(refill[i], cursors[key]).catch(() => null);
+    const page = await attempt(() => searchPage(refill[i], cursors[key]));
     if (!page) continue;
     cursors[key] = page.nextCursor;
     add(page.plots);
+  }
+
+  // 제타가 응답하지 않아 아무것도 못 받았으면 빈 결과를 저장하지 않는다. 저장하면 6시간 동안 빈 추천이 나온다.
+  if (!pool.size && failed && !succeeded) {
+    throw new Error('제타가 응답하지 않아요. 잠시 뒤 다시 시도해 주세요.');
   }
 
   const ranked = rankCandidates([...pool.values()], taste, [...excluded], Infinity);
@@ -257,22 +350,23 @@ async function getRecommendations(force = false) {
   const recommendations = {
     at: now,
     tasteKey,
-    searches,
+    // 좁은 조합 검색이 실패 없이 끝났을 때만 다음부터 건너뛴다.
+    narrowDone: cached?.narrowDone || failed === 0,
     items,
-    shownAt,
     cursors,
     // 저장소가 너무 커지지 않게 남은 후보는 200개까지만 둔다.
     pool: ranked.filter((p) => !shownIds.has(p.id)).slice(0, 200),
   };
   await store.update((s) => {
     s.recommendations = recommendations;
+    s.shownAt = shownAt;
   });
   return recommendations;
 }
 
 async function openRecommendation(plotId) {
   await store.update((s) => {
-    s.recClicks.push({ plotId, clickedAt: Date.now(), secondsAtClick: s.plays[plotId]?.seconds ?? 0 });
+    s.recClicks = [...s.recClicks, { plotId, clickedAt: Date.now(), secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
   });
   await chrome.tabs.create({ url: plotUrl(plotId) });
 }
@@ -280,8 +374,23 @@ async function openRecommendation(plotId) {
 // ── 말 걸기 ─────────────────────────────────────────
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === NUDGE_ALARM) checkNudge();
+  if (alarm.name !== NUDGE_ALARM) return;
+  checkNudge().catch((error) => console.warn('말 걸기 확인 실패', error?.message ?? error));
+  pruneCache().catch(() => {});
 });
+
+// 대화한 적 없는 작품의 정보(추천 카드용으로 받은 것)는 30일 지나면 지운다. 저장소가 끝없이 커지지 않게 한다.
+async function pruneCache() {
+  const now = Date.now();
+  await store.update((s) => {
+    for (const [id, plot] of Object.entries(s.plots)) {
+      if (!s.plays[id] && now - (plot.fetchedAt ?? 0) > 30 * DAY) delete s.plots[id];
+    }
+  });
+}
+
+// 후보가 지워졌거나 성별이 안 맞으면 다음 후보로 넘어간다. 이만큼까지 시도한다.
+const MAX_PICK_TRIES = 8;
 
 async function checkNudge({ preview = false } = {}) {
   const state = await store.load();
@@ -295,33 +404,41 @@ async function checkNudge({ preview = false } = {}) {
   const exclude = new Set();
   let plotId = null;
   let plot = null;
-  for (let tries = 0; tries < 5; tries++) {
+  for (let tries = 0; tries < MAX_PICK_TRIES; tries++) {
     plotId = pickNudge(store.resolvedPlays(state), state.nudges, now, {
       ignoreCooldown: preview,
       exclude,
     });
     if (!plotId) return null;
+    // 지워졌거나 정보를 못 받은 작품은 건너뛰고 다음 후보로 넘어간다.
     plot = await ensureVoice(await ensurePlot(plotId));
-    if (matchesGender(plot, gender)) break;
+    if (plot?.characterName && !plot.gone && matchesGender(plot, gender)) break;
     exclude.add(plotId);
     plotId = null;
   }
   if (!plotId) return null;
 
   const sentAt = Date.now();
-  await store.update((s) => {
-    s.nudges.push({ plotId, sentAt, preview });
-  });
-
   const days = daysSince(state.plays[plotId].lastAt, sentAt);
   const text = nudgeMessage(plot, days, sentAt);
-  await chrome.notifications.create(`nudge:${plotId}:${sentAt}`, {
+  const options = {
     type: 'basic',
-    iconUrl: await notificationIcon(plot.characterImageUrl || plot.imageUrl),
     title: text.title,
     message: text.message,
     contextMessage: text.context,
     priority: 1,
+  };
+  const id = `nudge:${plotId}:${sentAt}`;
+  try {
+    await chrome.notifications.create(id, { ...options, iconUrl: await notificationIcon(plot.characterImageUrl || plot.imageUrl) });
+  } catch (error) {
+    // 캐릭터 사진을 알림 아이콘으로 쓰지 못하면 확장 아이콘으로 다시 보낸다.
+    console.warn('캐릭터 사진으로 알림 생성 실패, 확장 아이콘으로 다시 보냄', error?.message ?? error);
+    await chrome.notifications.create(id, { ...options, iconUrl: chrome.runtime.getURL('icons/icon128.png') });
+  }
+  // 알림이 실제로 만들어진 뒤에만 기록한다.
+  await store.update((s) => {
+    s.nudges = [...s.nudges, { plotId, sentAt, preview }].slice(-MAX_HISTORY);
   });
   return plotId;
 }
@@ -356,3 +473,132 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
   const roomId = state.plays[plotId]?.roomId;
   await chrome.tabs.create({ url: roomId ? roomUrl(roomId) : plotUrl(plotId) });
 });
+
+// ── 제타 화면 안 메시지 카드 ───────────────────────────
+// 제타에 들어와 있을 때 오른쪽 아래에 캐릭터 카드를 띄운다. 그리기는 콘텐츠 스크립트가 한다.
+
+// 3일 넘게 쉰 작품 중 내가 오래 머문 캐릭터들과 성별이 맞는 상대역을 고른다.
+async function pickComeback(state, now, resting, { force }) {
+  const plays = store.resolvedPlays(state);
+  const gender = preferredGender(plays, state.plots);
+  const exclude = new Set(resting);
+  for (let tries = 0; tries < MAX_PICK_TRIES; tries++) {
+    const plotId = pickNudge(plays, [], now, { idleDays: IDLE_DAYS, ignoreCooldown: force, exclude });
+    if (!plotId) return null;
+    // 지워졌거나 정보를 못 받은 작품은 건너뛰고 다음 후보로 넘어간다.
+    const plot = await ensureVoice(await ensurePlot(plotId));
+    if (plot?.characterName && !plot.gone && matchesGender(plot, gender)) return { plotId, plot };
+    exclude.add(plotId);
+  }
+  return null;
+}
+
+// 여러 탭이나 빠른 화면 전환으로 카드 요청이 겹치면 하나만 처리한다. 겹친 요청은 카드를 받지 않는다.
+let cardInFlight = false;
+
+async function cardFor(options = {}) {
+  if (cardInFlight) return null;
+  cardInFlight = true;
+  try {
+    return await buildCard(options);
+  } finally {
+    cardInFlight = false;
+  }
+}
+
+async function buildCard({ force = false } = {}) {
+  const state = await store.load();
+  const now = Date.now();
+  const cards = { ...emptyCards(), ...state.cards };
+  const slots = cardSlots(cards, now, { force });
+  let card = null;
+
+  if (slots.comeback) {
+    const found = await pickComeback(state, now, slots.resting, { force: false }).catch(() => null);
+    if (found) {
+      const { plotId, plot } = found;
+      const days = daysSince(state.plays[plotId].lastAt, now);
+      const text = nudgeMessage(plot, days, now);
+      const roomId = state.plays[plotId].roomId;
+      card = {
+        kind: 'comeback',
+        plotId,
+        name: text.title,
+        line: text.message,
+        plotName: text.context,
+        badge: `${days}일째`,
+        imageUrl: plot.characterImageUrl || plot.imageUrl,
+        url: roomId ? roomUrl(roomId) : plotUrl(plotId),
+        button: '이어서 대화하기',
+      };
+    }
+  }
+
+  if (!card && slots.recommend) {
+    const recs = await getRecommendations(false).catch(() => null);
+    const candidate = recs?.items?.find((p) => !cards.recommendAt[p.id]) ?? (force ? recs?.items?.[0] : null);
+    if (candidate) {
+      // 검색 결과에는 캐릭터 사진이 없어서 작품 상세를 받아 캐릭터 얼굴을 쓴다.
+      const plot = (await ensurePlot(candidate.id)) ?? candidate;
+      const text = firstMeetMessage(plot, now);
+      card = {
+        kind: 'recommend',
+        plotId: candidate.id,
+        name: text.title,
+        line: text.message,
+        plotName: text.context,
+        badge: '추천',
+        imageUrl: plot.characterImageUrl || plot.imageUrl,
+        url: plotUrl(candidate.id),
+        button: '만나러 가기',
+      };
+      // 추천 후보가 그사이 지워졌으면 이번에는 카드를 내지 않는다.
+      if (plot.gone) card = null;
+    }
+  }
+
+  if (!card && force) {
+    const found = await pickComeback(state, now, new Set(), { force: true }).catch(() => null);
+    if (found) {
+      const text = nudgeMessage(found.plot, 0, now);
+      card = {
+        kind: 'comeback',
+        plotId: found.plotId,
+        name: text.title,
+        line: text.message,
+        plotName: text.context,
+        badge: '미리보기',
+        imageUrl: found.plot.characterImageUrl || found.plot.imageUrl,
+        url: plotUrl(found.plotId),
+        button: '이어서 대화하기',
+      };
+    }
+  }
+
+  if (!card) return null;
+  await store.update((s) => {
+    const c = { ...emptyCards(), ...s.cards };
+    c.lastAt = now;
+    if (card.kind === 'comeback') c.comebackAt[card.plotId] = now;
+    else {
+      c.lastRecommendAt = now;
+      c.recommendAt[card.plotId] = now;
+    }
+    c.events = [...c.events, { kind: card.kind, plotId: card.plotId, action: 'shown', at: now }].slice(-200);
+    s.cards = c;
+  });
+  return card;
+}
+
+// 카드를 눌렀는지, 닫았는지 기록한다. 추천 카드를 누르면 추천 전환율에도 넣는다.
+async function recordCardAction({ kind, plotId, action }) {
+  const now = Date.now();
+  await store.update((s) => {
+    const c = { ...emptyCards(), ...s.cards };
+    c.events = [...c.events, { kind, plotId, action, at: now }].slice(-200);
+    s.cards = c;
+    if (action === 'open' && kind === 'recommend') {
+      s.recClicks = [...s.recClicks, { plotId, clickedAt: now, secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
+    }
+  });
+}

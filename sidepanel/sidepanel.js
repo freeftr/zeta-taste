@@ -2,7 +2,7 @@
 
 import * as store from '../src/store.js';
 import { computeTaste, describeType } from '../src/taste.js';
-import { daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
+import { calendarDaysSince, daysSince, IDLE_DAYS, MIN_PLAY_SECONDS } from '../src/nudge.js';
 
 const view = document.getElementById('view');
 let currentTab = 'ranking';
@@ -21,42 +21,79 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const send = (type, payload = {}) => chrome.runtime.sendMessage({ type, ...payload });
+// 서비스 워커가 답하지 않거나 연결이 끊겨도 화면이 멈추지 않게 실패를 값으로 돌려준다.
+async function send(type, payload = {}) {
+  try {
+    return (await chrome.runtime.sendMessage({ type, ...payload })) ?? { ok: false, error: '응답이 없어요.' };
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+}
 
 function formatDuration(seconds) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  if (h) return `${h}시간 ${m}분`;
+  if (h) return m ? `${h}시간 ${m}분` : `${h}시간`;
   if (m) return `${m}분`;
   return `${seconds}초`;
 }
 
 const formatRate = (r) => (r == null ? '아직 없음' : `${Math.round(r * 100)}%`);
 
+// 자정 기준 날짜 차이로 보여 준다. 어젯밤 대화는 "어제"다.
 function formatAgo(ts) {
-  const days = daysSince(ts, Date.now());
-  return days === 0 ? '오늘' : `${days}일 전`;
+  const days = calendarDaysSince(ts, Date.now());
+  if (days === 0) return '오늘';
+  return days === 1 ? '어제' : `${days}일 전`;
 }
 
 const empty = (text) => el('p', { className: 'empty' }, text);
 
+// 작품 정보를 아직 못 받았거나 제타에서 지워진 작품의 이름 자리에 보여 줄 말
+function fallbackName(plot) {
+  if (plot.gone) return '지워진 작품';
+  return plot.missing ? '정보를 불러오지 못했어요' : '불러오는 중';
+}
+
 // byPlot 이 참이면 작품 이름을 제목으로, 캐릭터 이름을 아래 줄로 둔다(작품 추천용).
 function plotCard(plot, { leading, trailing, onclick, byPlot = false } = {}) {
   const tag = onclick ? 'button' : 'div';
+  const title = (byPlot ? plot.name : plot.characterName) ?? fallbackName(plot);
+  const sub = (byPlot ? plot.characterName : plot.name) ?? '';
+  const image = plot.characterImageUrl || plot.imageUrl;
+  // 작품 이름과 캐릭터 이름이 같은 작품이 많다. 같으면 아래 줄을 그리지 않는다.
+  const same = sub.replace(/\s/g, '') === title.replace(/\s/g, '');
   return el(
     tag,
     { className: 'card', onclick },
     leading,
-    el('img', { src: plot.characterImageUrl || plot.imageUrl || '', alt: '', loading: 'lazy' }),
+    // 사진 주소가 없으면 깨진 이미지 표시 대신 빈 칸을 둔다.
+    image ? el('img', { src: image, alt: '', loading: 'lazy' }) : el('div', { className: 'noimg' }),
     el(
       'div',
       { className: 'body' },
-      el('div', { className: 'title' }, (byPlot ? plot.name : plot.characterName) ?? '불러오는 중'),
-      el('div', { className: 'muted' }, (byPlot ? plot.characterName : plot.name) ?? ''),
+      el('div', { className: 'title', title }, title),
+      same ? null : el('div', { className: 'muted', title: sub }, sub),
     ),
     trailing,
   );
 }
+
+// 작품 정보가 없는 기록은 서비스 워커에 받아 달라고 한다. 받으면 저장소가 바뀌어 화면이 다시 그려진다.
+// 같은 작품을 그릴 때마다 다시 부르지 않게 이 패널이 열려 있는 동안 한 번만 요청한다.
+const requestedPlots = new Set();
+function requestPlots(state, plotIds) {
+  const need = plotIds.filter((id) => !requestedPlots.has(id) && !state.plots[id]?.gone && state.plots[id]?.characterImageUrl === undefined);
+  if (!need.length) return;
+  need.forEach((id) => requestedPlots.add(id));
+  send('ensure-plots', { plotIds: need });
+}
+
+// 요청했는데도 정보가 없는 작품은 "불러오는 중" 대신 못 불러왔다고 보여 준다.
+const plotOf = (state, id) => state.plots[id] ?? (requestedPlots.has(id) ? { missing: true } : {});
+
+const pendingNote = (count) =>
+  count ? el('p', { className: 'muted note' }, `아직 작품을 찾지 못한 대화방이 ${count}개 있어요. 제타의 대화 목록을 한 번 열면 찾아요.`) : null;
 
 // ── 탭: 순위 ─────────────────────────────────────────
 
@@ -65,11 +102,9 @@ function renderRanking(state) {
   const pendingRooms = Object.keys(state.plays).length - plays.length;
 
   if (!plays.length) {
-    return [
-      empty('제타에서 대화를 시작하면 여기에 쌓여요.'),
-      pendingRooms ? el('p', { className: 'muted' }, `작품을 확인하는 중인 대화방 ${pendingRooms}개`) : null,
-    ];
+    return [empty('제타에서 캐릭터와 대화하면 여기에 쌓여요.'), pendingNote(pendingRooms)];
   }
+  requestPlots(state, plays.map(([id]) => id));
 
   return [
     el('h2', {}, '가장 오래 함께한 캐릭터'),
@@ -80,7 +115,7 @@ function renderRanking(state) {
         el(
           'li',
           {},
-          plotCard(state.plots[plotId] ?? {}, {
+          plotCard(plotOf(state, plotId), {
             leading: el('span', { className: 'rank' }, String(i + 1)),
             trailing: el(
               'div',
@@ -92,7 +127,7 @@ function renderRanking(state) {
         ),
       ),
     ),
-    pendingRooms ? el('p', { className: 'muted' }, `작품을 확인하는 중인 대화방 ${pendingRooms}개`) : null,
+    pendingNote(pendingRooms),
   ];
 }
 
@@ -128,10 +163,22 @@ function renderTaste(state) {
 async function renderRecommend(state, { force = false } = {}) {
   view.replaceChildren(empty('취향에 맞는 작품을 찾는 중이에요...'));
   const res = await send('get-recommendations', { force });
-  if (!res?.ok) return empty(`추천을 불러오지 못했어요. ${res?.error ?? ''}`);
+  const retry = el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render() }, '다시 시도'));
+  if (!res.ok) return [empty(`추천을 불러오지 못했어요. ${res.error ?? ''}`), retry];
 
-  const { items, searches } = res.result;
-  if (!searches) return empty('대화 기록이 쌓이면 취향에 맞는 작품을 추천해 드려요.');
+  const { items, noTaste } = res.result;
+  // 대화 기록이 없어 취향을 모를 때는 찾지 못했다는 말 대신 안내를 보여 준다.
+  if (noTaste) return empty('대화 기록이 쌓이면 취향에 맞는 작품을 추천해 드려요.');
+
+  const refind = el('button', {
+    className: 'button',
+    textContent: '다시 찾기',
+    onclick: () => {
+      refind.disabled = true;
+      refind.textContent = '찾는 중...';
+      render({ force: true });
+    },
+  });
 
   return [
     el('h2', {}, '이런 작품은 어때요?'),
@@ -153,7 +200,7 @@ async function renderRecommend(state, { force = false } = {}) {
           ),
         )
       : empty('취향에 맞는 작품을 찾지 못했어요.'),
-    el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render({ force: true }) }, '다시 찾기')),
+    el('div', { className: 'actions' }, refind),
   ];
 }
 
@@ -172,6 +219,10 @@ function notificationStatus(level) {
   );
 }
 
+const RESET_CONFIRM_MS = 5000;
+let resetArmedAt = 0;
+let previewMessage = '';
+
 async function renderNudge(state) {
   const level = await chrome.notifications.getPermissionLevel();
   const now = Date.now();
@@ -179,25 +230,43 @@ async function renderNudge(state) {
 
   // 말 걸기 대상과 같은 기준: 1분 넘게 대화했고, 정해진 일수 넘게 안 들어간 작품
   const paused = Object.entries(plays)
-    .filter(([, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= IDLE_DAYS)
+    // 제타에서 지워진 작품은 말을 걸 수 없으니 뺀다.
+    .filter(([id, p]) => p.seconds >= MIN_PLAY_SECONDS && daysSince(p.lastAt, now) >= IDLE_DAYS && !state.plots[id]?.gone)
     .sort(([, a], [, b]) => a.lastAt - b.lastAt)
     .slice(0, 5);
 
-  // 캐릭터 사진이 없는 옛 기록은 서비스 워커에 다시 받게 한다. 받으면 저장소가 바뀌어 화면이 다시 그려진다.
-  const stale = paused.map(([id]) => id).filter((id) => state.plots[id]?.characterImageUrl === undefined);
-  if (stale.length) send('ensure-plots', { plotIds: stale });
+  requestPlots(state, paused.map(([id]) => id));
 
-  let resetArmed = false;
+  // 확인 단계는 화면을 다시 그려도 유지하고 5초 뒤 풀린다. 대화 중에는 15초마다 화면이 다시 그려지기 때문이다.
+  const armed = Date.now() - resetArmedAt < RESET_CONFIRM_MS;
   const resetButton = el('button', {
     className: 'button danger',
-    textContent: '기록 지우기',
+    textContent: armed ? '한 번 더 누르면 지워져요' : '기록 지우기',
     onclick: async () => {
-      if (!resetArmed) {
-        resetArmed = true;
+      if (Date.now() - resetArmedAt >= RESET_CONFIRM_MS) {
+        resetArmedAt = Date.now();
         resetButton.textContent = '한 번 더 누르면 지워져요';
+        setTimeout(() => currentTab === 'nudge' && render(), RESET_CONFIRM_MS);
         return;
       }
+      resetArmedAt = 0;
+      requestedPlots.clear();
       await send('reset');
+    },
+  });
+
+  const previewNote = el('p', { className: 'muted note' }, previewMessage);
+  const previewButton = el('button', {
+    className: 'button primary',
+    textContent: '알림 미리보기',
+    onclick: async () => {
+      previewButton.disabled = true;
+      const res = await send('nudge-preview');
+      previewButton.disabled = false;
+      if (!res.ok) previewMessage = `알림을 보내지 못했어요. ${res.error ?? ''}`;
+      else if (!res.result) previewMessage = '1분 넘게 대화한 캐릭터가 생기면 미리볼 수 있어요.';
+      else previewMessage = `${state.plots[res.result]?.characterName ?? '캐릭터'}의 알림을 보냈어요. 안 보이면 위 안내를 확인해 주세요.`;
+      previewNote.textContent = previewMessage;
     },
   });
 
@@ -207,8 +276,9 @@ async function renderNudge(state) {
     el(
       'div',
       { className: 'actions' },
-      el('button', { className: 'button primary', onclick: () => send('nudge-preview') }, '알림 미리보기'),
+      previewButton,
     ),
+    previewNote,
 
     el('h2', {}, '아직 기다리고 있어요!'),
     paused.length
@@ -219,7 +289,7 @@ async function renderNudge(state) {
             el(
               'li',
               {},
-              plotCard(state.plots[plotId] ?? {}, {
+              plotCard(plotOf(state, plotId), {
                 trailing: el('div', { className: 'time' }, `${daysSince(play.lastAt, now)}일째`),
               }),
             ),
@@ -231,7 +301,6 @@ async function renderNudge(state) {
   ];
 }
 
-
 // ── 그리기 ──────────────────────────────────────────
 
 const renderers = {
@@ -241,12 +310,23 @@ const renderers = {
   nudge: renderNudge,
 };
 
+// 요청마다 번호를 매겨, 늦게 끝난 옛 요청이 화면을 덮지 않게 한다.
+let renderSeq = 0;
+
 async function render(options) {
+  const seq = ++renderSeq;
   const tab = currentTab;
-  const state = await store.load();
-  const content = await renderers[tab](state, options);
-  // 기다리는 사이 다른 탭으로 옮겼으면 그리지 않는다.
-  if (tab === currentTab) view.replaceChildren(...[content].flat(Infinity).filter(Boolean));
+  let content;
+  try {
+    const state = await store.load();
+    content = await renderers[tab](state, options);
+  } catch (error) {
+    content = [
+      empty(`화면을 그리지 못했어요. ${error?.message ?? ''}`),
+      el('div', { className: 'actions' }, el('button', { className: 'button', onclick: () => render() }, '다시 시도')),
+    ];
+  }
+  if (seq === renderSeq && tab === currentTab) view.replaceChildren(...[content].flat(Infinity).filter(Boolean));
 }
 
 for (const button of document.querySelectorAll('[role="tab"]')) {
@@ -255,7 +335,9 @@ for (const button of document.querySelectorAll('[role="tab"]')) {
     window.scrollTo(0, 0);
     for (const b of document.querySelectorAll('[role="tab"]')) {
       b.setAttribute('aria-selected', String(b === button));
+      b.tabIndex = b === button ? 0 : -1;
     }
+    view.setAttribute('aria-labelledby', button.id);
     render();
   });
 }
@@ -271,3 +353,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 render();
+
+// 탭 목록에서는 좌우 화살표로 옮겨 다닌다.
+document.querySelector('[role="tablist"]').addEventListener('keydown', (event) => {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
+});

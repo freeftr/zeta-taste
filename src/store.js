@@ -1,6 +1,8 @@
 // chrome.storage.local 에 상태 하나(state)를 통째로 저장한다.
 // 탭 여러 개에서 동시에 시간이 들어와도 덮어쓰지 않게 쓰기를 한 줄로 세운다.
 
+import { emptyCards } from './card.js';
+
 const KEY = 'state';
 
 function emptyState() {
@@ -17,6 +19,10 @@ function emptyState() {
     recClicks: [],
     recommendations: null,
     lastSeenAt: 0,
+    // 제타 화면 안 캐릭터 카드를 언제 누구로 띄웠는지
+    cards: emptyCards(),
+    // 추천으로 보여 준 작품과 시각. 취향이 바뀌어도 이어 쓴다.
+    shownAt: {},
     // 문구 서버에 보내는 무작위 설치 ID. 제타 계정과 연결되지 않는다.
     clientId: null,
   };
@@ -42,8 +48,14 @@ export function update(fn) {
   return run;
 }
 
+// 기록을 모두 지운다. 옛 버전이 남긴 키까지 지우려고 통째로 바꾼다.
+// 설치 ID 는 남긴다. 제타 계정과 연결되지 않는 값이고, 지우면 문구 서버의 설치당 하루 한도가 풀린다.
 export async function reset() {
-  await update((state) => Object.assign(state, emptyState()));
+  await update((state) => {
+    const { clientId } = state;
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, emptyState(), { clientId });
+  });
 }
 
 export const isPlotKey = (key) => !key.startsWith('room:');

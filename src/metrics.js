@@ -18,7 +18,9 @@ export function computeMetrics(nudges, recClicks, plays, now) {
   const clicked = real.filter((n) => n.clickedAt);
   const returned = settled.filter((n) => n.returnedAt && n.returnedAt - n.sentAt < DAY);
 
-  const converted = recClicks.filter(
+  // 같은 작품을 카드와 사이드 패널에서 각각 눌러도 한 번으로 센다. 첫 클릭을 기준으로 본다.
+  const firstClicks = [...new Map([...recClicks].reverse().map((r) => [r.plotId, r])).values()];
+  const converted = firstClicks.filter(
     (r) => (plays[r.plotId]?.seconds ?? 0) - (r.secondsAtClick ?? 0) >= CONVERSION_SECONDS,
   );
 
@@ -34,8 +36,8 @@ export function computeMetrics(nudges, recClicks, plays, now) {
     nudgeSent: real.length,
     nudgeClickRate: rate(clicked.length, real.length),
     returnRate: rate(returned.length, settled.length),
-    recClicked: recClicks.length,
-    recConversionRate: rate(converted.length, recClicks.length),
+    recClicked: firstClicks.length,
+    recConversionRate: rate(converted.length, firstClicks.length),
     byPlot: [...byPlot.values()].sort((a, b) => b.clicked - a.clicked || b.sent - a.sent),
   };
 }

@@ -5,13 +5,24 @@ export const VOICE_SERVER_URL = 'https://ai25gilfiqbyypnr4xywcbj7z40xassu.lambda
 
 const INTRO_MAX = 600;
 
+// 글자 수로 자르되 이모지 같은 두 칸짜리 글자가 반으로 잘리지 않게 한다.
+export function clipText(text, max) {
+  const cut = String(text ?? '').slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 // 첫 장면은 "*행동 묘사*" 와 "대사" 가 섞여 있다. 말투는 대사에 담기니 따옴표 안을 먼저 모은다.
 // 대사가 거의 없으면 묘사까지 포함해 앞부분을 쓴다.
 export function introExcerpt(texts, max = INTRO_MAX) {
   const joined = texts.join('\n');
-  const quotes = [...joined.matchAll(/["“]([^"“”]{2,200})["”]/g)].map((m) => m[1].trim());
+  // 곧은 따옴표가 홀수 개면 짝이 어긋나 묘사가 대사로 뽑히니, 따옴표 경로를 쓰지 않는다.
+  const balanced = (joined.match(/"/g) ?? []).length % 2 === 0;
+  const quotes = balanced
+    ? [...joined.matchAll(/["“]([^"“”]{2,200})["”]/g)].map((m) => m[1].replace(/\*[^*]*\*/g, ' ').trim()).filter((q) => q.length >= 2)
+    : [];
   const source = quotes.join(' ').length >= 20 ? quotes.join(' / ') : joined.replace(/\*/g, '');
-  return source.replace(/[\sㅤ]+/g, ' ').trim().slice(0, max);
+  return clipText(source.replace(/[\sㅤ]+/g, ' ').trim(), max);
 }
 
 // 작품 상세에서 캐릭터가 말한 부분(첫 장면과 공개된 대화 예시)만 뽑는다.
@@ -26,7 +37,7 @@ export function characterTexts(detail) {
   return [...intro, ...examples];
 }
 
-const clip = (s, n) => String(s ?? '').trim().slice(0, n);
+const clip = (s, n) => clipText(String(s ?? '').trim(), n);
 
 // 서버가 받는 칸과 길이에 맞춘다(server/src/voice.js 의 LIMITS).
 export function voiceRequest(clientId, plot) {

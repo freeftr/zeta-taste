@@ -119,7 +119,11 @@ export function buildRefillQueries(tasteTags) {
   return [...pairs, ...singles];
 }
 
-export const queryKey = (tags) => tags.join('+');
+// 태그에 + 같은 글자가 들어가도 다른 검색과 섞이지 않게 JSON 으로 만든다.
+export const queryKey = (tags) => JSON.stringify(tags);
+
+// 추천 캐시 키. 취향 상위 태그의 순서만 바뀌어도 캐시가 버려지지 않게 정렬한다.
+export const tasteKeyOf = (tasteTags) => [...tasteTags.slice(0, QUERY_TAGS)].sort().join(',');
 
 // 기간이 지난 "보여 준 작품" 기록을 지운다.
 export function pruneShown(shownAt, now) {

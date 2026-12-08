@@ -42,12 +42,35 @@ const CALL_LINES = {
   polite: ['왜 안 오세요?', '{days}일째 기다리고 있어요.', '저 잊으신 건 아니죠?', '우리 이야기가 아직 남았어요.'],
 };
 
+// 추천 캐릭터가 처음 거는 말
+const FIRST_LINES = {
+  casual: ['처음 보는 얼굴인데, 나랑 얘기 좀 할래?', '아까부터 여기 기웃거리던데, 나 찾았어?', '심심하면 나랑 놀자.', '너, 내 얘기 들어 볼래?'],
+  polite: ['처음 뵙는 분이네요. 잠깐 이야기 나눌까요?', '혹시 저를 찾아오신 건가요?', '시간 괜찮으시면 저랑 이야기해요.', '기다리고 있었어요. 들어오실래요?'],
+};
+
+// 추천 카드 문구. 처음 만나는 말투로, 한 줄 소개의 말끝으로 존댓말 여부를 고른다.
+export function firstMeetMessage(plot, seed) {
+  const lines = FIRST_LINES[plot.voice?.speech ?? speechLevel(plot.line)];
+  return { title: plot.characterName, message: lines[Math.abs(seed) % lines.length], context: plot.name };
+}
+
 // 한 줄 소개의 말끝으로 캐릭터가 존댓말을 쓰는지 본다.
 // 한 줄 소개는 캐릭터 대사("중전은 정말 제가 없어도 괜찮으신겁니까.")일 때도 있고
 // 줄거리("소개팅에 대타로 왔는데 상대가 지독한 철벽남이다.")일 때도 있다. 줄거리는 대부분 반말로 잡힌다.
 export function speechLevel(line) {
-  const ending = String(line ?? '').replace(/[\s.!?~…♡♥"'”’)]+$/u, '');
-  return /(니까|니다|세요|에요|예요|어요|아요|해요|지요|죠|요)$/.test(ending) ? 'polite' : 'casual';
+  // 말끝의 문장부호, 이모지, ㅎㅎ 같은 자모, 닫는 괄호와 따옴표를 떼고 본다.
+  const ending = String(line ?? '').replace(/[^가-힣A-Za-z0-9]+$/u, '');
+  // "~니까" 는 반말("그러니까", "가니까")에도 붙어서 "습니까, 입니까, 겁니까" 처럼 받침 ㅂ 뒤일 때만 존댓말로 본다.
+  const formal = ending.match(/(.)니[까다]$/);
+  if (formal && hasFinalBieup(formal[1])) return 'polite';
+  // "~요" 단독은 "필요", "중요" 같은 명사에도 걸려서 자주 쓰는 존댓말 어미만 받는다.
+  return /(세요|셔요|에요|예요|어요|아요|여요|해요|네요|군요|지요|죠|까요|래요|게요|데요|나요|가요|소서|시오)$/.test(ending) ? 'polite' : 'casual';
+}
+
+// 한글 음절의 받침이 ㅂ 인지 (합, 습, 입, 겁, 립 ...)
+function hasFinalBieup(ch) {
+  const code = ch.charCodeAt(0) - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 === 17;
 }
 
 /**
@@ -58,11 +81,22 @@ export function nudgeMessage(plot, days, seed) {
   // 서버가 캐릭터 말투로 만든 문구가 있으면 그걸 쓰고, 없으면 템플릿을 쓴다.
   const source = plot.voice?.lines?.length ? plot.voice.lines : CALL_LINES[plot.voice?.speech ?? speechLevel(plot.line)];
   const usable = source.filter((l) => days >= 1 || !l.includes('{days}'));
-  const lines = usable.length ? usable : CALL_LINES[speechLevel(plot.line)].filter((l) => !l.includes('{days}'));
+  // 서버 문구가 전부 일수 문구인데 0일째면 템플릿으로 돌아가되, 서버가 판단한 말투는 그대로 따른다.
+  const lines = usable.length ? usable : CALL_LINES[plot.voice?.speech ?? speechLevel(plot.line)].filter((l) => !l.includes('{days}'));
   const call = lines[Math.abs(seed) % lines.length].replaceAll('{days}', String(days));
   return { title: plot.characterName, message: call, context: plot.name };
 }
 
+// 지난 시간을 24시간 단위로 센다. 쉬는 기간 판정에 쓴다. 시계가 뒤로 가서 기록이 미래여도 음수가 되지 않게 한다.
 export function daysSince(ts, now) {
-  return Math.floor((now - ts) / DAY);
+  return Math.max(0, Math.floor((now - ts) / DAY));
+}
+
+// 화면에 보여 줄 날짜 차이. 현지 자정 기준이라 어젯밤 대화는 "어제"로 나온다.
+export function calendarDaysSince(ts, now) {
+  const midnight = (t) => {
+    const d = new Date(t);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  return Math.max(0, Math.round((midnight(now) - midnight(ts)) / DAY));
 }
