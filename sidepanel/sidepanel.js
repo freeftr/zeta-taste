@@ -363,38 +363,23 @@ function switchRow({ title, note, checked, disabled = false, onchange }) {
   );
 }
 
-const ALL_SITES = { origins: ['<all_urls>'] };
-let settingsMessage = '';
-
-// 제타 화면 오른쪽 아래에 떠 있는 캐릭터 버튼을 끄고 켠다.
+// 캐릭터 버튼을 끄고 켠다. 기본은 둘 다 켜짐이다.
 function dockSettings(settings, fileAccess) {
   return [
     el('h2', {}, '캐릭터 버튼'),
     switchRow({
-      title: '제타에서 보기',
-      note: '마지막에 대화한 캐릭터의 얼굴을 제타 화면 오른쪽 아래에 띄워요.',
+      title: '캐릭터 버튼 보기',
+      note: '마지막에 대화한 캐릭터의 얼굴을 화면 오른쪽 아래에 띄워요.',
       checked: settings.dock,
       onchange: (on) => send('set-settings', { settings: { dock: on } }),
     }),
     switchRow({
       title: '다른 사이트에서도 보기',
-      note: '어느 사이트에서든 오른쪽 아래에 얼굴이 떠요. 켜면 크롬이 모든 사이트에 대한 권한을 물어봐요. 버튼을 그리는 데만 쓰고 페이지 내용은 읽지 않아요.',
+      note: '제타가 아닌 사이트에서도 떠요. 버튼을 그리기만 하고 페이지 내용은 읽지 않아요.',
       checked: settings.dock && settings.anywhere,
       disabled: !settings.dock,
-      onchange: async (on) => {
-        settingsMessage = '';
-        // 권한은 누른 직후에만 물을 수 있어서 서비스 워커가 아니라 여기서 묻는다.
-        if (on && !(await chrome.permissions.request(ALL_SITES).catch(() => false))) {
-          settingsMessage = '권한을 허락하지 않아 켜지 못했어요.';
-          render();
-          return;
-        }
-        await send('set-settings', { settings: { anywhere: on } });
-        if (!on) await chrome.permissions.remove(ALL_SITES).catch(() => false);
-        render();
-      },
+      onchange: (on) => send('set-settings', { settings: { anywhere: on } }),
     }),
-    settingsMessage ? el('p', { className: 'muted note' }, settingsMessage) : null,
     // 내 컴퓨터의 파일을 연 탭은 크롬에서 따로 허락해야 한다. 확장이 대신 켤 수 없어 방법만 알려 준다.
     settings.dock && settings.anywhere && !fileAccess
       ? el('p', { className: 'muted note' }, '내 컴퓨터의 HTML 파일을 연 탭에서도 보려면 chrome://extensions 에서 나의 Zeta MBTI의 세부정보를 열고 "파일 URL에 대한 액세스 허용"을 켜 주세요. 새 탭과 크롬 설정 화면에는 띄울 수 없어요.')

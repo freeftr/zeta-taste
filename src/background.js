@@ -600,50 +600,22 @@ async function openZeta(url) {
 }
 
 // ── 캐릭터 버튼 설정 ─────────────────────────────────
-// "다른 사이트에서도 보기"는 브라우저 권한(모든 사이트)을 사용자가 허락했을 때만 동작한다.
-// 설치할 때는 제타 권한만 받고, 이 설정을 켤 때 사이드 패널이 권한을 따로 묻는다.
-
-const ANYWHERE_SCRIPT = 'dock-anywhere';
-const ALL_SITES = { origins: ['<all_urls>'] };
-// 웹 사이트와 내 컴퓨터의 파일(file://). 파일은 사용자가 확장 세부정보에서 "파일 URL에 대한 액세스 허용"을 켜야 실린다.
+// 캐릭터 버튼은 크롬이 확장을 들여보내는 모든 화면에 뜬다(매니페스트의 content_scripts).
 // 새 탭, chrome:// 화면, 크롬 웹 스토어에는 크롬이 어떤 확장도 들여보내지 않는다.
-const ANYWHERE_MATCHES = ['http://*/*', 'https://*/*', 'file:///*'];
+// 내 컴퓨터의 파일(file://)은 사용자가 확장 세부정보에서 "파일 URL에 대한 액세스 허용"을 켜야 한다.
 
-async function syncAnywhere() {
-  const settings = await store.loadSettings();
-  const allowed = await chrome.permissions.contains(ALL_SITES);
-  const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [ANYWHERE_SCRIPT] })).length > 0;
-  const wanted = settings.dock && settings.anywhere && allowed;
-  if (wanted && !registered) {
-    await injectIntoOpenTabs();
-    await chrome.scripting.registerContentScripts([
-      {
-        id: ANYWHERE_SCRIPT,
-        matches: ANYWHERE_MATCHES,
-        // 제타에는 content.js 가 이미 그린다.
-        excludeMatches: ['https://zeta-ai.io/*', 'https://frame.pingpong.ai/*'],
-        js: ['src/dock.js', 'src/dock-anywhere.js'],
-        runAt: 'document_idle',
-      },
-    ]);
-  } else if (wanted && registered) {
-    // 옛 버전이 등록해 둔 주소 범위를 지금 것으로 맞춘다.
-    await chrome.scripting.updateContentScripts([{ id: ANYWHERE_SCRIPT, matches: ANYWHERE_MATCHES }]);
-  } else if (!wanted && registered) {
-    await chrome.scripting.unregisterContentScripts({ ids: [ANYWHERE_SCRIPT] });
-  }
-  // 권한이 없는데 켜져 있다고 적혀 있으면 설정을 사실에 맞춘다.
-  if (settings.anywhere && !allowed) await store.saveSettings({ anywhere: false });
-}
+const OTHER_SITES = ['http://*/*', 'https://*/*', 'file:///*'];
+const ZETA_PAGE = /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//;
 
-// 등록한 스크립트는 새로 여는 페이지부터 실린다. 설정을 켠 순간 이미 열려 있던 탭에도 바로 보이게 직접 싣는다.
+// 콘텐츠 스크립트는 새로 여는 페이지부터 실린다. 확장을 설치하거나 새로 고친 순간 이미 열려 있던 탭에도
+// 바로 보이게 직접 싣는다. 제타 탭은 시간 기록 스크립트까지 다시 붙어야 해서 새로 고침에 맡긴다.
 async function injectIntoOpenTabs() {
-  const tabs = await chrome.tabs.query({ url: ANYWHERE_MATCHES });
+  const tabs = await chrome.tabs.query({ url: OTHER_SITES });
   await Promise.all(
     tabs
-      .filter((tab) => tab.id != null && !/^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(tab.url ?? ''))
+      .filter((tab) => tab.id != null && !ZETA_PAGE.test(tab.url ?? ''))
       .map((tab) =>
-        // 크롬 웹 스토어처럼 확장이 들어갈 수 없는 페이지는 실패한다. 그 탭만 건너뛴다.
+        // 확장이 들어갈 수 없는 페이지는 실패한다. 그 탭만 건너뛴다.
         chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/dock.js', 'src/dock-anywhere.js'] }).catch(() => {}),
       ),
   );
@@ -653,19 +625,14 @@ async function setSettings(patch) {
   const next = {};
   if (typeof patch?.dock === 'boolean') next.dock = patch.dock;
   if (typeof patch?.anywhere === 'boolean') next.anywhere = patch.anywhere;
-  await store.saveSettings(next);
-  await syncAnywhere();
-  return store.loadSettings();
+  return store.saveSettings(next);
 }
 
-// 브라우저 설정에서 권한을 거둬 가거나 서비스 워커가 다시 뜨면 등록 상태를 맞춘다.
-chrome.permissions.onRemoved.addListener(() => syncAnywhere().catch(() => {}));
-// 확장을 새로 고치거나 업데이트하면 열려 있던 탭의 옛 스크립트는 연결이 끊긴다. 새 스크립트를 다시 싣는다.
 chrome.runtime.onInstalled.addListener(async () => {
-  const settings = await store.loadSettings();
-  if (settings.dock && settings.anywhere && (await chrome.permissions.contains(ALL_SITES))) await injectIntoOpenTabs().catch(() => {});
+  // 옛 버전은 다른 사이트용 스크립트를 따로 등록했다. 지금은 매니페스트로 실으니 지운다.
+  await chrome.scripting.unregisterContentScripts({ ids: ['dock-anywhere'] }).catch(() => {});
+  await injectIntoOpenTabs().catch(() => {});
 });
-syncAnywhere().catch(() => {});
 
 // 펼쳤을 때 아래에 보여 줄 추천 작품. 이미 대화한 작품과 지워진 작품은 뺀다.
 async function dockRecs() {
