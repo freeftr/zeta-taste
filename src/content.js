@@ -1,9 +1,10 @@
-// 제타 페이지에 들어가는 스크립트. 대화 내용은 읽지 않고 "대화방을 실제로 보고 있는 시간"만 잰다.
+// 제타 페이지에 들어가는 스크립트. "대화방을 실제로 보고 있는 시간"을 재고, 다른 탭을 보는 사이 온 답장을 알린다.
+// 대화 내용 중 읽는 것은 방금 도착한 캐릭터 답장의 앞부분뿐이다. 캐릭터 팝업의 말풍선에 띄우는 데만 쓰고 저장하지 않는다.
 // 콘텐츠 스크립트는 모듈을 쓸 수 없어서 이 파일만으로 동작하게 둔다.
 //
 // 제타 대화 화면은 frame.pingpong.ai iframe 안에 그려진다. 그래서 이 스크립트는 두 곳에서 돈다.
 // - 바깥 문서(zeta-ai.io): 주소로 대화방 ID 를 알고, 대화 목록과 작품 소개 페이지에서 작품 ID 를 찾는다.
-// - 대화 iframe(frame.pingpong.ai): 키 입력, 스크롤, 마우스 움직임이 있었다는 사실만 알린다.
+// - 대화 iframe(frame.pingpong.ai): 키 입력, 스크롤, 마우스 움직임이 있었다는 사실과 새 답장이 도착한 것을 알린다.
 
 (() => {
   const TICK_SECONDS = 15;
@@ -55,7 +56,65 @@
     every(() => {
       if (Date.now() - lastActivityAt < TICK_SECONDS * 1000) send({ type: 'frame-activity' });
     }, 10_000);
+    watchReplies();
     return;
+  }
+
+  // ── 답장 감지 (대화 iframe) ─────────────────────────
+  // 메시지를 보내고 다른 탭으로 가 있는 사이 캐릭터의 답장이 오면 서비스 워커에 알린다.
+  // 그 탭을 보고 있었는지는 서비스 워커가 판단한다. 보고 있었으면 아무 일도 하지 않는다.
+  //
+  // 제타 대화 화면(실제 Chrome 에서 확인한 구조):
+  // - 메시지 목록은 [role="log"] 안에 있고, 메시지마다 data-index 가 차례로 붙는다.
+  // - 글자는 .chat 칸에 들어 있다. 내가 보낸 메시지는 오른쪽 정렬(.ml-auto) 안에 .chat 이 있다.
+  // - 캐릭터의 대사는 흰 글자(.text-white), 해설은 회색 글자다.
+  function watchReplies() {
+    const REPLY_MAX = 120;
+    // 답장은 한 글자씩 써진다. 화면이 이만큼 조용해지면 다 쓴 것으로 본다.
+    const QUIET_MS = 2500;
+    let seenIndex = -1;
+    let primed = false;
+    let quiet;
+
+    function lastMessage() {
+      let last = null;
+      for (const item of document.querySelectorAll('[role="log"] [data-index]')) {
+        if (!last || Number(item.dataset.index) > Number(last.dataset.index)) last = item;
+      }
+      return last;
+    }
+
+    function check() {
+      const item = lastMessage();
+      if (!item) return;
+      const index = Number(item.dataset.index);
+      // 대화방을 열 때 이미 있던 메시지는 새 답장이 아니다. 처음 본 위치를 기준으로 삼는다.
+      if (!primed) {
+        primed = true;
+        seenIndex = index;
+        return;
+      }
+      if (index <= seenIndex) return;
+      // 내가 보낸 메시지는 넘어간다.
+      if (item.querySelector('.ml-auto .chat')) {
+        seenIndex = index;
+        return;
+      }
+      const chats = [...item.querySelectorAll('.chat')];
+      // 해설보다 캐릭터의 대사를 먼저 보여 준다.
+      const speech = chats.find((c) => c.classList.contains('text-white')) ?? chats[0];
+      const text = speech?.textContent.replace(/\s+/g, ' ').trim();
+      // 아직 글자가 없으면 쓰는 중이다. 다음 변화 때 다시 본다.
+      if (!text) return;
+      seenIndex = index;
+      const name = item.querySelector('span[class*="caption1"]')?.textContent.trim() ?? '';
+      send({ type: 'reply', text: text.slice(0, REPLY_MAX), name: name.length <= 20 ? name : '' });
+    }
+
+    new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(check, QUIET_MS);
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   }
 
   // ── 바깥 문서 ───────────────────────────────────────
@@ -121,8 +180,10 @@
   const tabVisible = () => document.visibilityState === 'visible' && document.hasFocus();
   const dock = createZetaDock({
     send,
-    go: (url) => {
-      location.href = url;
+    // 다른 탭에 온 답장을 보러 갈 때는 그 대화방이 열려 있는 탭으로 옮겨 간다. 그 밖에는 이 탭에서 이동한다.
+    go: (url, toReply) => {
+      if (toReply) send({ type: 'open-zeta', url });
+      else location.href = url;
     },
     anchor: 'right: max(12px, calc((100vw - 480px) / 2 + 12px)); bottom: 72px;',
     visible: tabVisible,
@@ -145,14 +206,15 @@
       const found = res.result;
       if (!found) dock.remove();
       // 같은 캐릭터가 이미 떠 있으면 펼친 상태를 그대로 둔다.
-      else if (found.plotId !== dock.plotId() || !dock.exists()) dock.show(found);
+      else if (found.plotId !== dock.plotId() || (found.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) dock.show(found);
     } catch {
       // 확장과 연결이 끊긴 옛 스크립트는 조용히 넘어간다.
     }
   }
   // 사이드 패널에서 캐릭터 버튼을 끄거나 켜면 바로 반영한다.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.settings) dockPath = null;
+    // dockPing 은 답장이 도착했거나 읽혔을 때 서비스 워커가 바꾸는 값이다.
+    if (area === 'local' && (changes.settings || changes.dockPing)) dockPath = null;
   });
 
   every(() => {

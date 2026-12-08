@@ -20,10 +20,7 @@
   const dock = createZetaDock({
     send,
     // 보던 사이트를 떠나지 않게 제타는 새 탭으로 연다.
-    go: (url) => {
-      send({ type: 'open-zeta', url });
-      dock.remove();
-    },
+    go: (url) => send({ type: 'open-zeta', url }),
     anchor: 'right: 20px; bottom: 20px;',
     visible: () => document.visibilityState === 'visible',
   });
@@ -35,7 +32,7 @@
       const res = await chrome.runtime.sendMessage({ type: 'dock-request' });
       if (!res?.ok) return;
       if (!res.result) dock.remove();
-      else if (res.result.plotId !== dock.plotId() || !dock.exists()) {
+      else if (res.result.plotId !== dock.plotId() || (res.result.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) {
         // 다른 사이트에서는 스스로 펼치지 않는다. 보던 화면을 가리지 않게 얼굴만 둔다.
         dock.show({ ...res.result, open: false });
       }
@@ -48,6 +45,6 @@
   // 그사이 다른 캐릭터와 대화했거나 설정을 껐으면 이 탭으로 돌아왔을 때 맞춘다.
   document.addEventListener('visibilitychange', check);
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.settings || changes.account)) check();
+    if (area === 'local' && (changes.settings || changes.account || changes.dockPing)) check();
   });
 })();

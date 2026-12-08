@@ -6,7 +6,8 @@
 
 /**
  * @param send    서비스 워커로 메시지를 보내는 함수
- * @param go      주소로 이동하는 함수. 제타 안에서는 같은 탭에서, 다른 사이트에서는 새 탭으로 연다.
+ * @param go      주소로 이동하는 함수 (url, toReply). 제타 안에서는 같은 탭에서, 다른 사이트에서는 새 탭으로 연다.
+ *                toReply 가 참이면 답장이 온 대화방으로 가는 것이라, 그 대화방이 열린 탭으로 옮겨 간다.
  * @param anchor  화면 어디에 둘지 정하는 CSS (right, bottom)
  * @param visible 지금 탭이 보이는지
  * @param onClose 사용자가 펼친 화면을 접었을 때 부른다
@@ -19,7 +20,15 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
       .wrap { position: fixed; ${anchor} z-index: 2147483647;
       font-family: 'Pretendard Variable', 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif; color: #fff; }
     button { font: inherit; color: inherit; }
-    .face { position: relative; display: block; width: 72px; height: 72px; margin-left: auto; padding: 0; border: 0;
+    .row { display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px; }
+    /* 다른 탭을 보는 사이 온 답장. 얼굴 왼쪽에 말풍선으로 뜬다. */
+    .toast { max-width: min(280px, calc(100vw - 120px)); margin-bottom: 8px; padding: 10px 14px; border: 0;
+      border-radius: 16px 16px 4px 16px; background: #212122; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+      text-align: left; cursor: pointer; animation: up .25s ease-out; }
+    .toast .from { display: block; margin-bottom: 2px; color: rgba(255,255,255,.6); font-size: 12px; }
+    .toast .said { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+      font-size: 15px; line-height: 1.45; word-break: break-word; }
+    .face { position: relative; flex: none; display: block; width: 72px; height: 72px; padding: 0; border: 0;
       border-radius: 50%; background: transparent; cursor: pointer; }
     .face img, .face canvas { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; object-fit: cover;
       background: #3e3e42; border: 2px solid #6728ff; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
@@ -57,10 +66,14 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
 
   // 지금 떠 있는 버튼이 누구 것인지. 같은 캐릭터면 화면을 옮겨도 다시 그리지 않는다.
   let dockPlotId = null;
+  let dockReplyAt = 0;
+  // 답장 말풍선을 보여 주는 시간
+  const TOAST_MS = 12_000;
   let isOpen = () => false;
   const removeDock = () => {
     document.getElementById(DOCK_ID)?.remove();
     dockPlotId = null;
+    dockReplyAt = 0;
     isOpen = () => false;
   };
 
@@ -104,17 +117,28 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
           <div class="bubble"></div><div class="plot"></div><button class="go"></button>
           <div class="recs" hidden><h2>이런 작품은 어때요?</h2><div class="list"></div></div>
         </div>
-        <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden>1</span></button>
+        <div class="row">
+          <button class="toast" hidden><span class="from"></span><span class="said"></span></button>
+          <button class="face" aria-expanded="false"><img alt=""><span class="unread" hidden>1</span></button>
+        </div>
       </div>`;
     const $ = (sel) => root.querySelector(sel);
     setImage($('.face img'), dock.imageUrl);
     $('.face').setAttribute('aria-label', `${dock.name}의 메시지 열기`);
     $('.unread').hidden = !dock.unread;
+    // 다른 탭을 보는 사이 답장이 왔으면 얼굴 옆에 말풍선으로 띄운다. 조금 뒤 말풍선은 사라지고 1 은 남는다.
+    if (dock.reply) {
+      $('.toast .from').textContent = dock.reply.name || dock.name;
+      $('.toast .said').textContent = dock.reply.text;
+      $('.toast').hidden = false;
+      $('.toast').addEventListener('click', () => go(dock.url, true));
+      setTimeout(() => ($('.toast').hidden = true), TOAST_MS);
+    }
     setImage($('.avatar'), dock.imageUrl);
     $('.name').textContent = dock.name;
     $('.go').textContent = `${dock.name} 만나러 가기`;
     $('.badge').textContent = dock.badge;
-    $('.bubble').textContent = dock.line;
+    $('.bubble').textContent = dock.reply?.text ?? dock.line;
     $('.plot').textContent = dock.plotName ? `「${dock.plotName}」` : '';
 
     let recsLoaded = false;
@@ -167,6 +191,9 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
         send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'shown' });
         return;
       }
+      $('.toast').hidden = true;
+      // 답장이 와 있으면 대화방에 돌아가 읽을 때까지 1 을 남긴다.
+      if (dock.reply) return;
       $('.unread').hidden = true;
       send({ type: 'dock-read', plotId: dock.plotId });
     }
@@ -183,11 +210,12 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     });
     $('.go').addEventListener('click', () => {
       send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'open' });
-      go(dock.url);
+      go(dock.url, Boolean(dock.reply));
     });
 
     document.documentElement.append(host);
     dockPlotId = dock.plotId;
+    dockReplyAt = dock.reply?.at ?? 0;
     if (dock.open && visible()) setOpen(true, { auto: true });
     isOpen = () => !$('.panel').hidden;
   }
@@ -198,5 +226,6 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {} }) {
     exists: () => Boolean(document.getElementById(DOCK_ID)),
     isOpen: () => isOpen(),
     plotId: () => dockPlotId,
+    replyAt: () => dockReplyAt,
   };
 }

@@ -59,6 +59,7 @@ const handlers = {
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
   'dock-request': () => dockFor(),
   'open-zeta': (msg) => openZeta(msg.url),
+  reply: (msg, sender) => recordReply(msg, sender),
   'dock-image': (msg) => dockImage(msg.url),
   'set-settings': (msg) => setSettings(msg.settings),
   'dock-recs': () => dockRecs(),
@@ -112,6 +113,7 @@ function markFrameActivity(sender) {
 async function recordTick({ seconds, roomId, activeAt }, sender) {
   const now = Date.now();
   if (!isWatching(activeAt, frameActivity.get(sender.tab?.id), now)) return;
+  if (roomId) await clearReplyFor(roomId);
   const plotId = await store.update((s) => {
     s.lastSeenAt = now;
     markReturned(s, now);
@@ -554,6 +556,7 @@ async function dockFor() {
     // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
     const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
+    const reply = await pendingReply(now);
     const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
     return {
       plotId,
@@ -564,7 +567,8 @@ async function dockFor() {
       imageUrl: plot.characterImageUrl || plot.imageUrl,
       url: play.roomId ? roomUrl(play.roomId) : plotUrl(plotId),
       // 아직 열어 보지 않은 말이 있으면 메신저처럼 얼굴에 1 을 붙인다. 열어 보면 그날은 사라진다.
-      unread,
+      // 다른 탭을 보는 사이 이 캐릭터의 대화방에 답장이 와 있으면 말풍선으로 띄운다.
+      ...(reply && (reply.plotId === plotId || !reply.plotId) ? { reply: { name: reply.name, text: reply.text, at: reply.at }, url: roomUrl(reply.roomId), unread: true } : { unread }),
       // 며칠 쉰 캐릭터는 스스로 펼쳐져 말을 건다. 같은 캐릭터는 하루 한 번, 30분 간격을 지킨다.
       open: days >= IDLE_DAYS && slots.comeback && !slots.resting.has(plotId),
     };
@@ -596,8 +600,65 @@ async function dockImage(url) {
 // 다른 사이트에 떠 있는 버튼에서 제타를 새 탭으로 연다. 제타 주소만 연다.
 async function openZeta(url) {
   if (typeof url !== 'string' || !url.startsWith('https://zeta-ai.io/')) return false;
-  await chrome.tabs.create({ url });
+  // 그 주소가 이미 열려 있으면 새로 열지 않고 그 탭으로 옮겨 간다. 답장이 온 대화방으로 돌아갈 때 그렇다.
+  const open = (await chrome.tabs.query({ url: 'https://zeta-ai.io/*' })).find((tab) => tab.url?.split(/[?#]/)[0] === url);
+  if (open) {
+    await chrome.tabs.update(open.id, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
   return true;
+}
+
+// ── 답장 알림 ───────────────────────────────────────
+// 제타에서 메시지를 보내고 다른 탭으로 가 있는 사이 답장이 오면, 지금 보고 있는 탭의 캐릭터 팝업에 말풍선으로 띄운다.
+// 답장 글자는 디스크에 남기지 않는다. 브라우저를 끄면 사라지는 저장소(chrome.storage.session)에 하나만 들고 있다가,
+// 그 대화방으로 돌아가면 지운다. 문구 서버를 포함해 어디로도 보내지 않는다.
+
+const REPLY_KEY = 'reply';
+const REPLY_MAX = 120;
+// 오래된 답장은 띄우지 않는다.
+const REPLY_FRESH_MS = 6 * 60 * 60 * 1000;
+const ROOM_URL = /^https:\/\/zeta-ai\.io\/[a-z-]+\/rooms\/([0-9a-f-]{36})/i;
+
+// 캐릭터 팝업들이 다시 묻도록 신호를 준다.
+const pingDocks = () => chrome.storage.local.set({ dockPing: Date.now() });
+
+async function recordReply({ text, name }, sender) {
+  const tab = sender.tab;
+  const roomId = tab?.url?.match(ROOM_URL)?.[1]?.toLowerCase();
+  if (!roomId || typeof text !== 'string' || !text.trim()) return;
+  if (!(await store.loadSettings()).enabled) return;
+  // 그 대화방을 보고 있으면 알릴 필요가 없다.
+  if (tab.active) {
+    const win = await chrome.windows.get(tab.windowId).catch(() => null);
+    if (win?.focused) return;
+  }
+  const state = await store.load();
+  await chrome.storage.session.set({
+    [REPLY_KEY]: {
+      roomId,
+      plotId: state.rooms[roomId] ?? null,
+      name: String(name ?? '').slice(0, 20),
+      text: text.slice(0, REPLY_MAX),
+      at: Date.now(),
+    },
+  });
+  await pingDocks();
+}
+
+async function pendingReply(now) {
+  const { [REPLY_KEY]: reply } = await chrome.storage.session.get(REPLY_KEY);
+  return reply && now - reply.at < REPLY_FRESH_MS ? reply : null;
+}
+
+// 답장이 온 대화방으로 돌아가 보고 있으면 읽은 것으로 친다.
+async function clearReplyFor(roomId) {
+  const { [REPLY_KEY]: reply } = await chrome.storage.session.get(REPLY_KEY);
+  if (!reply || reply.roomId !== roomId) return;
+  await chrome.storage.session.remove(REPLY_KEY);
+  await pingDocks();
 }
 
 // ── 캐릭터 버튼 설정 ─────────────────────────────────
