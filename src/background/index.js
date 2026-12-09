@@ -23,6 +23,7 @@ import { shareX } from './share.js';
 import { linkRooms, markFrameActivity, recordTick } from './tracking.js';
 import { UUID, ZETA_PAGE } from './shared.js';
 
+// 이미 설치된 브라우저에 이 이름으로 알람이 걸려 있다. 값을 바꾸면 옛 알람이 남아 한 시간마다 헛되이 깨어나니 그대로 둔다.
 const HOURLY_ALARM = 'nudge-check';
 
 // ── 설치와 시작 ──────────────────────────────────────

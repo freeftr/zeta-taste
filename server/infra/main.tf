@@ -155,7 +155,7 @@ resource "aws_lambda_permission" "invoke_via_url" {
 
 output "url" {
   value       = aws_lambda_function_url.voice.function_url
-  description = "확장 src/voice.js 의 VOICE_SERVER_URL 에 넣을 주소"
+  description = "확장 src/core/voice.js 의 VOICE_SERVER_URL 에 넣을 주소"
 }
 
 output "put_key_command" {

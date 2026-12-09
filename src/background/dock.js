@@ -26,7 +26,7 @@ const DOCK_VOICE_WAIT_MS = 2500;
 // 바깥 그림을 막는 사이트에 보낼 얼굴 사진의 크기(정사각형 한 변)
 const DOCK_IMAGE_SIZE = 160;
 const CARD_EVENTS_MAX = 200;
-// 다른 사이트에 싣는 스크립트. 매니페스트의 두 번째 content_scripts 와 같은 순서다.
+// 다른 사이트에 싣는 스크립트. 매니페스트의 세 번째 content_scripts 와 같은 순서다.
 const ANYWHERE_SCRIPTS = ['src/content/common.js', 'src/content/dock-ui.js', 'src/content/anywhere.js'];
 const OTHER_SITES = ['http://*/*', 'https://*/*', 'file:///*'];
 
