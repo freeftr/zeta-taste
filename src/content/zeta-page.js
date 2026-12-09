@@ -11,6 +11,7 @@
   const DOCK_CHECK_MS = 1000;
   const DOCK_POLL_MS = 5000;
   const NAV_POLL_MS = 1000;
+  const LEAVE_POLL_MS = 1000;
   const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   const ACCOUNT_ID = new RegExp(`^${UUID}$`, 'i');
   const ROOM_PATH = new RegExp(`/rooms/(${UUID})`, 'i');
@@ -39,6 +40,11 @@
   const inRoom = () => ROOM_PATH.test(location.pathname);
   const focused = () => document.visibilityState === 'visible' && document.hasFocus();
 
+  // 대화방과 작품의 짝 가운데 이미 알린 것. 한 번 알린 짝은 다시 보내지 않는다.
+  // 계정이 바뀌거나 기록을 지우면 서비스 워커에 짝이 없으니 비우고 처음부터 다시 알린다.
+  const reported = new Set();
+  const forgetReportedRooms = () => reported.clear();
+
   // ── 계정 ──────────────────────────────────────────
   // 로그인하거나 로그아웃하면 바로 그 계정의 기록으로 바뀌게 계정을 자주 확인한다.
   let lastAccount;
@@ -46,14 +52,22 @@
     const id = accountId();
     if (id === lastAccount) return;
     lastAccount = id;
+    forgetReportedRooms();
     link.send({ type: 'account' });
   }
   reportAccount();
   link.every(reportAccount, ACCOUNT_POLL_MS);
 
   // ── 대화방과 작품 짝짓기 ───────────────────────────
+  // 기록 지우기(MBTI 초기화)는 사이드 패널에서 일어난다. 그때 계정 기록의 epoch 가 바뀌는 것으로 알아챈다.
+  // 처음 보는 계정의 기록이 새로 생길 때도 epoch 가 바뀐다.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    for (const [key, change] of Object.entries(changes)) {
+      if (key.startsWith('state:') && change.oldValue?.epoch !== change.newValue?.epoch) forgetReportedRooms();
+    }
+  });
   // 대화 목록의 항목은 대화방 링크 안에 작품 이미지가 들어 있다. 목록을 열기만 해도 짝을 알 수 있다.
-  const reported = new Set();
   function reportRoomLinks() {
     const pairs = [];
     for (const anchor of document.querySelectorAll('a[href*="/rooms/"]')) {
@@ -103,11 +117,18 @@
     link.send({ type: 'tick', seconds: TICK_SECONDS, roomId: roomIdNow(), activeAt: lastActivityAt() });
   }, TICK_SECONDS * 1000);
 
-  // 대화방에 있다가 다른 탭으로 가거나 창을 가리면 알린다. 서비스 워커가 그때의 마지막 말을 "본 것"으로 적어 두고,
+  // 대화방을 보다가 떠나면 알린다. 서비스 워커가 그때의 마지막 말을 "본 것"으로 적어 두고,
   // 그 뒤에 온 답장만 새 답장으로 친다.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && inRoom()) link.send({ type: 'room-left' });
-  });
+  // 다른 탭으로 가는 것뿐 아니라 다른 창이나 사이드 패널로 초점만 옮긴 것도 떠난 것이다. 탭은 여전히 보이는 상태라
+  // visibilitychange 가 나지 않고, 초점이 대화 iframe 안에 있었으면 이 문서에는 blur 도 오지 않아서 직접 지켜본다.
+  let watching = focused();
+  function watchLeaving() {
+    const now = focused();
+    if (watching && !now && inRoom()) link.send({ type: 'room-left' });
+    watching = now;
+  }
+  document.addEventListener('visibilitychange', watchLeaving);
+  link.every(watchLeaving, LEAVE_POLL_MS);
 
   // ── 캐릭터 버튼 ───────────────────────────────────
   // 가장 마지막에 대화한 캐릭터의 얼굴이 오른쪽 아래에 떠 있다. 대화방 안에서는 숨긴다.
@@ -147,8 +168,9 @@
     if (!res?.ok || location.pathname !== askedOn || inRoom()) return;
     const found = res.result;
     if (!found) dock.remove();
-    // 같은 캐릭터가 이미 떠 있으면 펼친 상태를 그대로 둔다.
+    // 같은 캐릭터가 이미 떠 있으면 펼친 상태를 그대로 둔다. 다른 탭에서 읽었으면 1 만 지운다.
     else if (!dock.isShowing(found)) dock.show(found);
+    else if (!found.unread) dock.clearUnread();
   }
 
   // 사이드 패널에서 캐릭터 버튼을 끄거나 켜면 바로 반영한다.

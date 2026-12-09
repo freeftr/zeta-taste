@@ -35,6 +35,9 @@ const CACHE_DAYS = 30;
 // 생성에 실패한 내용은 하루 동안 다시 만들지 않는다. 같은 요청이 계속 돈을 쓰지 않게 한다.
 const FAILURE_CACHE_DAYS = 1;
 const FOLLOW_CACHE_DAYS = 1;
+// 이 모델은 생각을 기본으로 하고, 생각에 쓴 토큰도 이 상한에 들어간다. 문구는 짧지만 생각이 상한을 먼저 채워
+// JSON 이 잘리지 않게 넉넉히 둔다. 길어지는 응답은 이 상한이 아니라 12초 시간 제한이 끊는다(502, 캐시하지 않음).
+const MAX_TOKENS = 8000;
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const ssm = new SSMClient({});
@@ -91,14 +94,20 @@ async function parse(request) {
   }
 }
 
+// 출력이 토큰 상한에서 잘렸으면 "못 만드는 작품"이 아니라 잠깐의 실패다. 던져서 502 로 내보내고 실패 캐시에 남기지 않는다.
+function assertComplete(response) {
+  if (response?.stop_reason === 'max_tokens') throw new Error('output truncated at max_tokens');
+}
+
 async function generate(plot) {
   const response = await parse({
     model: MODEL,
-    max_tokens: 2000,
+    max_tokens: MAX_TOKENS,
     system: SYSTEM_PROMPT,
     messages: [{ role: 'user', content: buildUserMessage(plot) }],
     output_config: { effort: 'low', format: zodOutputFormat(OutputSchema) },
   });
+  assertComplete(response);
   if (!response || response.stop_reason === 'refusal' || !response.parsed_output) return null;
   const { gender, speech, lines } = response.parsed_output;
   const passed = checkLines(lines);
@@ -111,11 +120,12 @@ async function generate(plot) {
 async function generateFollow(plot, follow) {
   const response = await parse({
     model: MODEL,
-    max_tokens: 1000,
+    max_tokens: MAX_TOKENS,
     system: FOLLOW_SYSTEM_PROMPT,
     messages: [{ role: 'user', content: buildFollowMessage(plot, follow) }],
     output_config: { effort: 'low', format: zodOutputFormat(FollowOutputSchema) },
   });
+  assertComplete(response);
   if (!response || response.stop_reason === 'refusal' || !response.parsed_output) return null;
   const [line] = checkLines([response.parsed_output.line], MAX_FOLLOW_LENGTH);
   return line ? { line, model: MODEL } : null;
@@ -138,7 +148,8 @@ export async function handler(event) {
   const pk = `voice#${cacheKey(input.plot, input.follow)}`;
   const cached = await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }));
   // 캐시의 voice: null 은 생성 실패를 FAILURE_CACHE_DAYS 동안 기억해 둔 것이다.
-  if (cached.Item) return reply(cached.Item.voice);
+  // DynamoDB 는 만료된 항목을 며칠 늦게 지울 수 있다. 만료 시각을 직접 보고, 지났으면 없는 것으로 친다.
+  if (cached.Item && (cached.Item.expiresAt ?? Infinity) > now()) return reply(cached.Item.voice);
 
   // 설치 ID, IP, 전체 순서로 본다. 앞 한도에 걸린 요청이 전체 한도를 깎지 않게 전체를 마지막에 둔다.
   const ip = event.requestContext.http.sourceIp ?? 'unknown';

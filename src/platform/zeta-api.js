@@ -16,15 +16,20 @@ const TIMEOUT_MS = 8000;
 // 등장인물마다 저장해 두는 설명 길이. 작품이 많아져도 저장소가 불어나지 않게 짧게 둔다.
 const CAST_ABOUT_MAX = 300;
 
-// status 로 "없는 작품(404, 403, 410)"과 "잠깐 실패(5xx, 시간 초과)"를 구분할 수 있게 한다.
+// status 로 "없는 작품(404, 410, 제타가 답한 403)"과 "잠깐 실패(5xx, 시간 초과, 앞단의 차단)"를 구분할 수 있게 한다.
 async function get(path) {
   const res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw Object.assign(new Error(`제타 API ${res.status}: ${path}`), { status: res.status });
+  if (!res.ok) {
+    // 제타 API 의 오류는 { code, status, message } 모양의 JSON 이다. 앞단(방화벽, CDN)이 막은 응답은 이 모양이 아니다.
+    const body = await res.json().catch(() => null);
+    throw Object.assign(new Error(`제타 API ${res.status}: ${path}`), { status: res.status, fromApi: typeof body?.code === 'string' });
+  }
   return res.json();
 }
 
-// 지워졌거나 비공개가 된 작품인지
-export const isGone = (error) => error?.status === 404 || error?.status === 403 || error?.status === 410;
+// 지워졌거나 비공개가 된 작품인지.
+// 403 은 제타 API 가 직접 답한 것만 친다. 앞단이 잠깐 막은 403 까지 치면 대화한 작품이 모두 하루 동안 "지워진 작품"이 된다.
+export const isGone = (error) => error?.status === 404 || error?.status === 410 || (error?.status === 403 && error.fromApi === true);
 
 // 상세 조회와 검색 결과의 모양이 조금 달라서 하나로 맞춘다.
 export function normalizePlot(plot) {

@@ -100,6 +100,8 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
   let dockPlotId = null;
   let dockReplyAt = 0;
   let dockName = '';
+  // 떠 있는 버튼의 1 을 지우는 함수. 버튼이 없으면 아무 일도 하지 않는다.
+  let hideUnread = () => {};
   // 답장 말풍선을 보여 주는 시간
   const TOAST_MS = 12_000;
   const removeDock = () => {
@@ -109,6 +111,7 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
     dockPlotId = null;
     dockReplyAt = 0;
     dockName = '';
+    hideUnread = () => {};
   };
 
   // 보안 정책으로 바깥 그림을 막는 사이트가 있다(img-src). 그런 곳에서는 <img> 가 제타 사진을 못 불러온다.
@@ -174,8 +177,11 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
       </div>`;
     const $ = (sel) => root.querySelector(sel);
     setImage($('.face img'), dock.imageUrl);
-    $('.face').setAttribute('aria-label', dock.unread ? `${dock.name}의 읽지 않은 메시지 열기` : `${dock.name}의 메시지 열기`);
-    $('.unread').hidden = !dock.unread;
+    const setUnread = (unread) => {
+      $('.face').setAttribute('aria-label', unread ? `${dock.name}의 읽지 않은 메시지 열기` : `${dock.name}의 메시지 열기`);
+      $('.unread').hidden = !unread;
+    };
+    setUnread(dock.unread);
     // 다른 탭을 보는 사이 답장이 왔으면 얼굴 옆에 말풍선으로 띄운다. 조금 뒤 말풍선은 사라지고 1 은 남는다.
     if (dock.reply) {
       $('.toast .from').textContent = dock.reply.name || dock.name;
@@ -307,7 +313,7 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
       $('.toast').hidden = true;
       // 답장이 와 있으면 대화방에 돌아가 읽을 때까지 1 을 남긴다.
       if (dock.reply) return;
-      $('.unread').hidden = true;
+      setUnread(false);
       send({ type: 'dock-read', plotId: dock.plotId });
     }
 
@@ -328,6 +334,7 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
     dockPlotId = dock.plotId;
     dockReplyAt = dock.reply?.at ?? 0;
     dockName = dock.name;
+    hideUnread = () => setUnread(false);
     if (dock.open && visible()) setOpen(true, { auto: true });
   }
 
@@ -341,5 +348,7 @@ function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
     show: showDock,
     remove: removeDock,
     isShowing,
+    // 같은 얼굴이 떠 있는 채로 다른 탭에서 읽었을 때 쓴다. 다시 그리지 않아 펼친 상태가 그대로 남는다.
+    clearUnread: () => hideUnread(),
   };
 }
