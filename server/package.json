@@ -6,7 +6,8 @@
   "description": "말 걸기 문구를 캐릭터 말투로 만들어 주는 Lambda",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "bundle": "rm -rf dist && mkdir -p dist && cp -r src package.json package-lock.json dist/ && cd dist && npm ci --omit=dev --no-audit --no-fund"
+    "bundle": "rm -rf dist && mkdir -p dist && cp -r src package.json package-lock.json dist/ && cd dist && npm ci --omit=dev --no-audit --no-fund",
+    "deploy": "npm test && npm run bundle && terraform -chdir=infra apply"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

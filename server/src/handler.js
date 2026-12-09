@@ -77,16 +77,29 @@ async function take(counter, limit) {
   }
 }
 
+// 모델 출력이 스키마에 맞지 않으면 SDK 는 상태 코드가 없는 AnthropicError 를 던진다.
+// 이것은 "이 작품으로는 못 만들었다"로 보고 null(422, 실패 캐시)로 돌린다. 연결 오류나 API 오류(APIError)는 502 로 둔다.
+async function parse(request) {
+  try {
+    return await (await claude()).messages.parse(request);
+  } catch (error) {
+    if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) {
+      console.warn('structured output parse failed', error.message);
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function generate(plot) {
-  const api = await claude();
-  const response = await api.messages.parse({
+  const response = await parse({
     model: MODEL,
     max_tokens: 2000,
     system: SYSTEM_PROMPT,
     messages: [{ role: 'user', content: buildUserMessage(plot) }],
     output_config: { effort: 'low', format: zodOutputFormat(OutputSchema) },
   });
-  if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
+  if (!response || response.stop_reason === 'refusal' || !response.parsed_output) return null;
   const { gender, speech, lines } = response.parsed_output;
   const passed = checkLines(lines);
   // 걸러서 두 개도 안 남으면 문구가 단조로워지니 템플릿을 쓰게 한다.
@@ -96,15 +109,14 @@ async function generate(plot) {
 
 // 마지막 대사에서 이어지는 알림 한 줄을 만든다.
 async function generateFollow(plot, follow) {
-  const api = await claude();
-  const response = await api.messages.parse({
+  const response = await parse({
     model: MODEL,
     max_tokens: 1000,
     system: FOLLOW_SYSTEM_PROMPT,
     messages: [{ role: 'user', content: buildFollowMessage(plot, follow) }],
     output_config: { effort: 'low', format: zodOutputFormat(FollowOutputSchema) },
   });
-  if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
+  if (!response || response.stop_reason === 'refusal' || !response.parsed_output) return null;
   const [line] = checkLines([response.parsed_output.line], MAX_FOLLOW_LENGTH);
   return line ? { line, model: MODEL } : null;
 }

@@ -167,7 +167,7 @@
 | 다른 사람 결과 망치기 | 결과를 작품 ID가 아니라 보낸 내용 전체의 해시로 저장합니다. 가짜 소개를 붙여 보내면 그 내용으로만 저장됩니다 |
 | 같은 작품 반복 생성 | 캐릭터 문구는 30일, 이어 쓴 한 줄은 하루 동안 저장해 두고 다시 만들지 않습니다. 생성에 실패한 내용도 하루 동안은 다시 시도하지 않습니다 |
 
-서버는 AWS Lambda 함수 하나와 DynamoDB 표 하나입니다. 코드는 `server/`, 배포 설정(Terraform)은 `server/infra/` 에 있습니다. API 키는 상태 파일에 남지 않도록 Terraform 밖에서 SSM Parameter Store 암호화 값으로 넣었습니다.
+서버는 AWS Lambda 함수 하나와 DynamoDB 표 하나입니다. 코드는 `server/`, 배포 설정(Terraform)은 `server/infra/` 에 있습니다. API 키는 상태 파일에 남지 않도록 Terraform 밖에서 SSM Parameter Store 암호화 값으로 넣었습니다. 배포는 `server/` 에서 `npm run deploy` 로 합니다. 테스트, 코드 묶기, Terraform 적용을 차례로 하므로 낡은 묶음이 올라가지 않습니다.
 
 ### 리텐션 지표
 

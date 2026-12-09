@@ -98,7 +98,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
   retention_in_days = 7
 }
 
-# npm run bundle 로 만든 dist 폴더를 묶는다.
+# npm run bundle 로 만든 dist 폴더를 묶는다. dist 가 낡았으면 옛 코드가 올라가니 배포는 npm run deploy(테스트, 번들, apply)로 한다.
 data "archive_file" "lambda" {
   type        = "zip"
   source_dir  = "${path.module}/../dist"
