@@ -25,17 +25,25 @@
   // 확장을 새로 고치거나 지우면 죽은 버튼을 남기지 않고 스스로 멈춘다.
   link.onStop(() => dock.remove());
 
+  // 요청마다 번호를 붙인다. 서비스 워커가 답하는 데 걸리는 시간이 들쭉날쭉해서 응답이 보낸 순서대로 오지 않는다.
+  let requestNo = 0;
+
   async function check() {
     if (!link.alive()) {
       link.stop();
       return;
     }
     if (document.visibilityState !== 'visible') return;
+    const myNo = ++requestNo;
     const res = await link.request({ type: 'dock-request' });
+    // 그사이 새 요청을 보냈으면 이 응답은 옛것이다. 늦게 와서 "팝업 끄기" 같은 새 결과를 덮지 않게 버린다.
+    if (myNo !== requestNo) return;
     if (!res?.ok) return;
     if (!res.result) dock.remove();
     // 다른 사이트에서는 스스로 펼치지 않는다. 보던 화면을 가리지 않게 얼굴만 둔다.
     else if (!dock.isShowing(res.result)) dock.show({ ...res.result, open: false });
+    // 같은 얼굴이 이미 떠 있으면 다시 그리지 않는다. 다른 탭에서 읽었으면 1 만 지운다.
+    else if (!res.result.unread) dock.clearUnread();
   }
 
   check();

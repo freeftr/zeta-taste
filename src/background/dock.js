@@ -14,7 +14,7 @@ import { describeType, computeTaste, tagLabel } from '../core/taste.js';
 import { calendarDaysSince, daysSince, IDLE_DAYS, nudgeMessage } from '../core/nudge.js';
 import { cardSlots, emptyCards } from '../core/card.js';
 import { PANEL_TABS } from '../core/protocol.js';
-import { lastChatInRoom, seenChat, textId } from './chat-watch.js';
+import { lastChatInRoom, pingDocks, seenChat, textId } from './chat-watch.js';
 import { ensurePlot } from './plots.js';
 import { getRecommendations, pushRecClick } from './recommendations.js';
 import { ensureVoice, usableVoice } from './voice-client.js';
@@ -163,7 +163,14 @@ export function openPanel(tab, { tab: name, share }) {
 // 펼쳐서 말을 읽었다고 적는다. 그날은 얼굴의 1 이 사라진다.
 export async function markDockRead(plotId) {
   if (!UUID.test(plotId ?? '')) return;
-  await store.update((s) => markRead(s, plotId));
+  const changed = await store.update((s) => {
+    const read = s.cards?.dockRead;
+    if (read?.plotId === plotId && calendarDaysSince(read.at, Date.now()) === 0) return false;
+    markRead(s, plotId);
+    return true;
+  });
+  // 다른 탭에 떠 있는 같은 얼굴의 1 도 지워지게 알린다. 이미 읽은 것을 또 읽을 때는 알리지 않는다.
+  if (changed) await pingDocks();
 }
 
 // 카드를 그렸는지, 눌렀는지, 닫았는지 기록한다. 추천 카드를 누르면 추천 전환율에도 넣는다.
