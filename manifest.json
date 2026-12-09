@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "나의 Zeta MBTI",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "제타에서 실제로 머문 시간으로 내 캐릭터 취향을 알려 주고, 비슷한 작품을 추천하고, 하다가 멈춘 작품의 캐릭터가 먼저 말을 겁니다.",
   "permissions": [
     "storage",
@@ -14,18 +14,29 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "src/background.js",
+    "service_worker": "src/background/index.js",
     "type": "module"
   },
   "content_scripts": [
     {
       "matches": [
-        "https://zeta-ai.io/*",
+        "https://zeta-ai.io/*"
+      ],
+      "js": [
+        "src/content/common.js",
+        "src/content/dock-ui.js",
+        "src/content/zeta-page.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://frame.pingpong.ai/*"
       ],
       "js": [
-        "src/dock.js",
-        "src/content.js"
+        "src/content/common.js",
+        "src/content/chat-frame.js"
       ],
       "all_frames": true,
       "run_at": "document_idle"
@@ -39,14 +50,15 @@
         "https://frame.pingpong.ai/*"
       ],
       "js": [
-        "src/dock.js",
-        "src/dock-anywhere.js"
+        "src/content/common.js",
+        "src/content/dock-ui.js",
+        "src/content/anywhere.js"
       ],
       "run_at": "document_idle"
     }
   ],
   "side_panel": {
-    "default_path": "sidepanel/sidepanel.html"
+    "default_path": "sidepanel/index.html"
   },
   "action": {
     "default_title": "나의 Zeta MBTI 열기",

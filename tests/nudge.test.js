@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDaysSince, daysSince, nudgeMessage, nudgeStage, recentPlays, speechLevel } from '../src/nudge.js';
+import { calendarDaysSince, daysSince, nudgeMessage, nudgeStage, recentPlays, speechLevel } from '../src/core/nudge.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;

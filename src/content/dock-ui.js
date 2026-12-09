@@ -1,11 +1,12 @@
 // 제타 화면과 다른 사이트의 오른쪽 아래에 떠 있는 캐릭터 버튼을 그린다. 콘텐츠 스크립트는 모듈을 쓸 수 없어서
-// 이 파일을 먼저 싣고, 뒤에 실리는 스크립트(content.js, dock-anywhere.js)가 createZetaDock 을 부른다.
+// 이 파일을 먼저 싣고, 뒤에 실리는 스크립트(zeta-page.js, anywhere.js)가 createZetaDock 을 부른다.
 //
 // 가장 마지막에 대화한 캐릭터의 얼굴이 떠 있고, 누르면 펼쳐져 그 캐릭터가 말을 건다.
 // 그 아래에 하던 대화방으로 가는 버튼, 자주 만난 캐릭터, 내 타입 요약, 추천 작품이 보인다. 자세한 기록은 확장 탭에 있다. 페이지 스타일과 섞이지 않게 Shadow DOM 에 그린다.
 
 /**
- * @param send    서비스 워커로 메시지를 보내는 함수
+ * @param send    서비스 워커로 메시지를 보내는 함수(답을 기다리지 않는다)
+ * @param request 서비스 워커에 묻고 답을 받는 함수. 실패하면 null 을 돌려준다
  * @param go      주소로 이동하는 함수 (url, toReply). 제타 안에서는 같은 탭으로 이동하고, 그 밖에는 서비스 워커(open-zeta)가
  *                이미 열린 탭으로 옮기거나 새 탭을 연다. 제타 안에서도 toReply 가 참이면 답장이 온 대화방이 열린 탭으로 옮겨 간다.
  * @param anchor  화면 어디에 둘지 정하는 CSS (right, bottom)
@@ -13,7 +14,7 @@
  * @param guest   제타가 아닌 사이트에 그릴 때 참. 그 사이트가 사용자의 제타 사용을 알아채지 못하게 조심한다.
  */
 // eslint-disable-next-line no-unused-vars
-function createZetaDock({ send, go, anchor, visible, guest = false }) {
+function createZetaDock({ send, request, go, anchor, visible, guest = false }) {
   // 제타 화면에서는 확장을 새로 고친 뒤 남은 옛 버튼을 찾아 지우려고 id 를 붙인다.
   // 다른 사이트에서는 id 를 붙이지 않는다. 그 사이트의 스크립트가 id 로 확장 사용자를 가려낼 수 있기 때문이다.
   const DOCK_ID = 'zeta-mbti-card';
@@ -127,8 +128,7 @@ function createZetaDock({ send, go, anchor, visible, guest = false }) {
 
   async function drawOnCanvas(img, url) {
     try {
-      if (!chrome.runtime?.id) return;
-      const res = await chrome.runtime.sendMessage({ type: 'dock-image', url });
+      const res = await request({ type: 'dock-image', url });
       if (!res?.ok || !res.result) return;
       const bytes = Uint8Array.from(atob(res.result), (c) => c.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
@@ -198,12 +198,8 @@ function createZetaDock({ send, go, anchor, visible, guest = false }) {
     async function loadRecs() {
       if (recsLoaded) return;
       recsLoaded = true;
-      let recs = [];
-      try {
-        recs = (await chrome.runtime.sendMessage({ type: 'dock-recs' }))?.result ?? [];
-      } catch {
-        // 확장과 연결이 끊겼으면 추천 없이 둔다.
-      }
+      // 확장과 연결이 끊겼으면 추천 없이 둔다.
+      const recs = (await request({ type: 'dock-recs' }))?.result ?? [];
       if (!recs.length) return;
       for (const rec of recs) {
         const row = document.createElement('button');
@@ -239,12 +235,8 @@ function createZetaDock({ send, go, anchor, visible, guest = false }) {
     async function loadExtras() {
       if (extrasLoaded) return;
       extrasLoaded = true;
-      let extras = null;
-      try {
-        extras = (await chrome.runtime.sendMessage({ type: 'dock-extras', plotId: dock.plotId }))?.result;
-      } catch {
-        // 확장과 연결이 끊겼으면 이 구역 없이 둔다.
-      }
+      // 확장과 연결이 끊겼으면 이 구역 없이 둔다.
+      const extras = (await request({ type: 'dock-extras', plotId: dock.plotId }))?.result;
       if (extras?.friends?.length) {
         for (const friend of extras.friends) {
           const button = document.createElement('button');
@@ -295,13 +287,9 @@ function createZetaDock({ send, go, anchor, visible, guest = false }) {
     // 펼칠 때마다 대사를 다시 받는다. 제타 대화방이 열려 있으면 그사이 온 마지막 말로 바뀐다.
     async function refreshLine() {
       if (dock.reply) return;
-      try {
-        if (!chrome.runtime?.id) return;
-        const fresh = (await chrome.runtime.sendMessage({ type: 'dock-request' }))?.result;
-        if (fresh?.plotId === dock.plotId && fresh.name === dock.name && fresh.line) $('.bubble').textContent = fresh.line;
-      } catch {
-        // 확장과 연결이 끊겼으면 처음 받은 대사를 그대로 둔다.
-      }
+      // 확장과 연결이 끊겼으면 처음 받은 대사를 그대로 둔다.
+      const fresh = (await request({ type: 'dock-request' }))?.result;
+      if (fresh?.plotId === dock.plotId && fresh.name === dock.name && fresh.line) $('.bubble').textContent = fresh.line;
     }
 
     function setOpen(open, { auto = false } = {}) {

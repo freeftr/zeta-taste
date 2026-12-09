@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/freeftr/zeta-taste/main/scripts/ins
 
 권한 이름은 넓지만 실제로 하는 일은 좁습니다.
 
-- 제타가 아닌 사이트에 실리는 스크립트(`src/dock-anywhere.js`)는 팝업 하나만 그리고, 그 페이지의 내용은 읽지 않습니다.
+- 제타가 아닌 사이트에 실리는 스크립트(`src/content/anywhere.js`)는 팝업 하나만 그리고, 그 페이지의 내용은 읽지 않습니다.
 - 제타 대화방에서는 캐릭터가 마지막으로 한 말의 앞부분 한 줄(120자까지)만 읽습니다. 사용자가 쓴 메시지는 읽지 않습니다.
 - 사이드 패널에서 X 공유를 누르면 그때 연 X 글쓰기 탭에만 카드 그림을 첨부합니다.
 

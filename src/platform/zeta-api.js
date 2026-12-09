@@ -1,8 +1,8 @@
 // 제타 웹이 쓰는 API 중 로그인 없이 열리는 것만 부른다. 제타 API 호출은 이 파일에만 둔다.
 // 공식 공개 API 가 아니라서 응답 모양이 바뀌면 여기만 고치면 된다.
 
-import { cleanTags, normalizeTag } from './taste.js';
-import { ABOUT_MAX, characterTexts, clipText, introExcerpt } from './voice.js';
+import { cleanTags, normalizeTag } from '../core/taste.js';
+import { ABOUT_MAX, characterTexts, clipText, introExcerpt } from '../core/voice.js';
 
 const API = 'https://api.zeta-ai.io';
 const WEB = 'https://zeta-ai.io/ko';

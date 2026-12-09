@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueries, buildRefillQueries, fetchSize, pickVariety, pruneShown, rankCandidates, SHOWN_TTL_MS, tasteKeyOf } from '../src/recommend.js';
+import { buildQueries, buildRefillQueries, fetchSize, pickVariety, pruneShown, rankCandidates, SHOWN_TTL_MS, tasteKeyOf } from '../src/core/recommend.js';
 
 const taste = [
   { tag: '인외', share: 0.6 },

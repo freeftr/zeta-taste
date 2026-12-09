@@ -1,7 +1,7 @@
 // chrome.storage.local 에 계정마다 상태 하나를 통째로 저장하고, 브라우저에 딸린 설정은 따로 둔다.
 // 탭 여러 개에서 동시에 시간이 들어와도 덮어쓰지 않게 쓰기를 한 줄로 세운다.
 
-import { emptyCards } from './card.js';
+import { emptyCards } from '../core/card.js';
 
 // 기록은 제타 계정마다 따로 둔다. 한 브라우저에서 계정을 바꾸거나 로그아웃해도 다른 계정의 기록이 보이지 않는다.
 // - account: 지금 제타에 들어와 있는 계정 ID
