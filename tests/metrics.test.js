@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeMetrics } from '../src/metrics.js';
+import { computeMetrics } from '../src/core/metrics.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 10 * DAY;

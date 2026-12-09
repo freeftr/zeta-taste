@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { characterTexts, clipText, followRequest, introExcerpt, voiceRequest } from '../src/voice.js';
-import { nudgeMessage } from '../src/nudge.js';
+import { characterTexts, clipText, followRequest, introExcerpt, voiceRequest } from '../src/core/voice.js';
+import { nudgeMessage } from '../src/core/nudge.js';
 
 test('첫 장면에서 따옴표 안 대사를 먼저 모은다', () => {
   const text = '*복도 끝에서 그가 고개를 들었다.*\n"왜 이제 와요. 한참 기다렸잖아요." *그는 웃었다.* "오늘은 어디 안 가는 거죠?"';

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canShowOn, CARD_GAP_MS, cardSlots, RECOMMEND_GAP_MS, SAME_COMEBACK_MS } from '../src/card.js';
-import { firstMeetMessage } from '../src/nudge.js';
+import { canShowOn, CARD_GAP_MS, cardSlots, RECOMMEND_GAP_MS, SAME_COMEBACK_MS } from '../src/core/card.js';
+import { firstMeetMessage } from '../src/core/nudge.js';
 
 const now = 1_000_000_000;
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTags, computeTaste, describeType, normalizeTag, tagWeight } from '../src/taste.js';
+import { cleanTags, computeTaste, describeType, normalizeTag, tagWeight } from '../src/core/taste.js';
 
 test('태그는 # 과 대소문자와 공백을 맞춘다', () => {
   assert.equal(normalizeTag('#HL'), 'hl');
