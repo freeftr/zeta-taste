@@ -8,6 +8,7 @@
 //   dock.js             캐릭터 팝업에 띄울 것
 //   nudges.js           미접속 알림
 //   share.js            X 공유
+//   stats-client.js     취향 통계(참여를 켠 사람만)
 //
 // 크롬은 서비스 워커가 깨어날 때 리스너가 바로 등록돼 있어야 이벤트를 넘겨준다. 그래서 리스너는 모두 여기서 맨 위에 건다.
 
@@ -20,6 +21,7 @@ import { checkNudge, onNudgeClicked } from './nudges.js';
 import { ensurePlot, pruneCache } from './plots.js';
 import { cancelRecommendations, getRecommendations, openPlay, openRecommendation } from './recommendations.js';
 import { shareX } from './share.js';
+import { syncStats } from './stats-client.js';
 import { linkRooms, markFrameActivity, recordTick } from './tracking.js';
 import { UUID, ZETA_PAGE } from './shared.js';
 
@@ -50,14 +52,23 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== HOURLY_ALARM) return;
   checkNudge().catch((error) => console.warn('말 걸기 확인 실패', error?.message ?? error));
   pruneCache().catch(() => {});
+  syncStats().catch(() => {});
 });
 
 chrome.notifications.onClicked.addListener(onNudgeClicked);
 
 // ── 메시지 ──────────────────────────────────────────
 
-const setSettings = (patch) =>
-  typeof patch?.enabled === 'boolean' ? store.saveSettings({ enabled: patch.enabled }) : store.loadSettings();
+// 스위치 값만 받는다. 취향 통계 참여를 켜면 바로 올리고, 끄면 바로 서버의 프로필을 지운다.
+async function setSettings(patch) {
+  const next = {};
+  if (typeof patch?.enabled === 'boolean') next.enabled = patch.enabled;
+  if (typeof patch?.shareStats === 'boolean') next.shareStats = patch.shareStats;
+  if (!Object.keys(next).length) return store.loadSettings();
+  const saved = await store.saveSettings(next);
+  if ('shareStats' in next) await syncStats().catch(() => {});
+  return saved;
+}
 
 const handlers = {
   // 제타 화면(content/zeta-page.js, content/chat-frame.js)
@@ -89,6 +100,8 @@ const handlers = {
   'open-room-list': () => chrome.tabs.create({ url: roomListUrl }).then(() => true),
   'set-settings': (msg) => setSettings(msg.settings),
   'share-x': (msg) => shareX(msg),
+  // 받아 둔 집계가 낡았을 때 사이드 패널이 부른다. 결과는 저장소에 적히고 패널은 그것을 읽는다.
+  'sync-stats': () => syncStats().then(() => true),
   // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
   'ensure-plots': async (msg) => {
     const ids = (msg.plotIds ?? []).slice(0, ENSURE_PLOTS_MAX);
@@ -98,13 +111,15 @@ const handlers = {
   reset: async () => {
     cancelRecommendations();
     await forgetSeenChats();
-    return store.reset();
+    await store.reset();
+    // 기록이 없어졌으니 서버에 올려 둔 프로필도 지운다.
+    await syncStats().catch(() => {});
   },
 };
 
 // 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 확장 자신의 페이지에서 온 것만 받는다.
 // 탭 정보가 있는지로 가리지 않는다. 사이드 패널 페이지를 탭으로 열어도 확장 페이지이고, 콘텐츠 스크립트의 sender.url 은 그 웹 페이지 주소다.
-const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-x']);
+const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-x', 'sync-stats']);
 // 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
 const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
 const fromZeta = (sender) => ZETA_PAGE.test(sender.url ?? sender.tab?.url ?? '');

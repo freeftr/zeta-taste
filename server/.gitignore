@@ -6,3 +6,7 @@ infra/*.tfstate*
 infra/.terraform.lock.hcl
 infra/*.tfvars
 infra/tfplan
+infra-stats/.terraform/
+infra-stats/*.tfstate*
+infra-stats/.terraform.lock.hcl
+infra-stats/*.tfvars

@@ -44,6 +44,17 @@ h2 {
   font-weight: 600;
 }
 
+h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 같은 취향의 사람들: 태그마다 한 줄 */
+.cohort {
+  margin: 4px 0;
+}
+
 .muted {
   margin: 2px 0 0;
   color: var(--muted);
