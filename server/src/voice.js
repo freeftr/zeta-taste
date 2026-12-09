@@ -53,10 +53,12 @@ export const FollowOutputSchema = z.object({ line: z.string() });
 export const MAX_FOLLOW_LENGTH = 60;
 
 // 모델이 돌려줄 모양. 구조화 출력으로 강제한다.
+// 문구 개수(4개)는 프롬프트로 부탁하고 스키마로는 묶지 않는다. SDK 는 개수 제약을 모델에 넘기지 못하고 받은 뒤에만 검사해서,
+// 모델이 3개나 5개를 주면 파싱 오류가 난다. 개수는 걸러 낸 뒤 handler 가 본다(두 개 미만이면 템플릿).
 export const OutputSchema = z.object({
   gender: z.enum(['male', 'female', 'unknown']),
   speech: z.enum(['casual', 'polite']),
-  lines: z.array(z.string()).length(4),
+  lines: z.array(z.string()).min(1),
 });
 
 const MAX_LINE_LENGTH = 40;

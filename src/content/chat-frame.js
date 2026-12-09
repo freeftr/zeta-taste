@@ -121,6 +121,8 @@
     quiet = setTimeout(checkReply, QUIET_MS);
   });
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  // 스크립트가 실릴 때 이미 그려진 메시지가 있으면 그 위치를 기준으로 삼는다. 화면이 조용하면 첫 변화가 새 답장일 수 있다.
+  checkReply();
   link.onStop(() => observer.disconnect());
 
   link.every(() => {
