@@ -19,8 +19,6 @@ export function markFrameActivity(sender) {
 export async function recordTick({ seconds, roomId, activeAt }, sender) {
   const now = Date.now();
   if (!isWatching(activeAt, frameActivity.get(sender.tab?.id), now)) return;
-  // 대화방을 보고 있으니 지금까지 온 말은 본 것이다.
-  if (roomId) await markChatSeen(sender.tab);
   const plotId = await store.update((s) => {
     s.lastSeenAt = now;
     markReturned(s, now);
@@ -34,6 +32,8 @@ export async function recordTick({ seconds, roomId, activeAt }, sender) {
     play.roomId = roomId;
     return resolved;
   });
+  // 대화방을 보고 있으니 지금까지 온 말은 본 것이다. 시간을 먼저 적어야 처음 들어간 대화방에도 마지막 말을 남길 기록이 있다.
+  if (roomId) await markChatSeen(sender.tab);
   if (plotId) await prepare(plotId);
 }
 

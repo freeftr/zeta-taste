@@ -53,18 +53,20 @@ async function writeChatSeen(tab) {
   const found = await askLastMessage(tab);
   if (!found) return;
   const { [SEEN_KEY]: seen = {} } = await chrome.storage.session.get(SEEN_KEY);
-  if (seen[roomId] === found.text) return;
-  await chrome.storage.session.set({ [SEEN_KEY]: { ...seen, [roomId]: found.text } });
-  await store.update((s) => {
+  const newlySeen = seen[roomId] !== found.text;
+  if (newlySeen) await chrome.storage.session.set({ [SEEN_KEY]: { ...seen, [roomId]: found.text } });
+  // "본 말"과 따로 본다. 대화방이 아직 작품과 짝지어지지 않았을 때 본 말은 저장할 곳이 없어서, 짝이 생긴 뒤에 남긴다.
+  const saved = await store.update((s) => {
     const plotId = s.rooms[roomId];
     const play = s.plays[plotId];
-    if (!play) return;
+    if (!play || play.lastLine?.text === found.text) return false;
     // 오래 안 들어왔을 때 보낼 알림을 이 말에서 이어 쓰려고, 작품마다 마지막 대사 한 줄만 남겨 둔다.
     play.lastLine = { name: found.name, text: found.text, at: Date.now() };
     // 대화방에서 직접 읽었으니 캐릭터 팝업의 1 도 지운다.
     s.cards = { ...emptyCards(), ...s.cards, dockRead: { plotId, at: Date.now() } };
+    return true;
   });
-  await pingDocks();
+  if (newlySeen || saved) await pingDocks();
 }
 
 // 이 대화방에서 마지막으로 "본" 말. 본 적이 없으면 undefined.

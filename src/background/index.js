@@ -102,14 +102,16 @@ const handlers = {
   },
 };
 
-// 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 탭에서 온 것은 받지 않는다.
+// 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 확장 자신의 페이지에서 온 것만 받는다.
+// 탭 정보가 있는지로 가리지 않는다. 사이드 패널 페이지를 탭으로 열어도 확장 페이지이고, 콘텐츠 스크립트의 sender.url 은 그 웹 페이지 주소다.
 const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-x']);
 // 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
 const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
 const fromZeta = (sender) => ZETA_PAGE.test(sender.url ?? sender.tab?.url ?? '');
+const fromExtension = (sender) => sender.id === chrome.runtime.id && (sender.url ?? '').startsWith(chrome.runtime.getURL(''));
 
 function allowed(type, sender) {
-  if (PANEL_ONLY.has(type)) return !sender.tab;
+  if (PANEL_ONLY.has(type)) return fromExtension(sender);
   if (ZETA_ONLY.has(type)) return fromZeta(sender);
   return true;
 }
