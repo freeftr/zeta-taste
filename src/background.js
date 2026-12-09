@@ -70,7 +70,6 @@ const handlers = {
   // 확장 탭은 메시지를 받은 그 자리에서 이미 열었다(아래 리스너). 여기서는 답만 한다.
   'open-panel': () => true,
   'card-action': (msg) => recordCardAction(msg),
-  'share-kakao': (msg) => shareKakao(msg),
   'share-x': (msg) => shareX(msg),
   // 받지 못한 작품의 ID 를 돌려준다. 사이드 패널이 그 작품만 "불러오지 못했어요"로 보여 준다.
   'ensure-plots': async (msg) => {
@@ -99,7 +98,7 @@ async function useAccount(msg, sender) {
 }
 
 // 사이드 패널만 보낼 수 있는 메시지. 콘텐츠 스크립트는 어느 사이트에나 실리므로, 탭에서 온 것은 받지 않는다.
-const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-kakao', 'share-x']);
+const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-x']);
 // 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
 const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
 const fromZeta = (sender) => /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(sender.url ?? sender.tab?.url ?? '');
@@ -854,9 +853,8 @@ async function recordCardAction({ kind, plotId, action }) {
   });
 }
 
-// ── 카카오톡 공유 ──────────────────────────────────────
-// 카카오톡 공유는 카카오에 등록한 웹 주소에서만 동작한다. 그래서 서버의 공유 페이지를 새 탭으로 열고,
-// 다 열리면 그 페이지에 카드 그림을 직접 넘긴다. 그림은 그 탭에서 카카오로 바로 올라간다.
+// ── 공유 탭 열기 ─────────────────────────────────────
+// 공유할 사이트의 탭을 열고 다 열릴 때까지 기다린다. 너무 오래 걸리면 포기한다.
 const SHARE_PAGE_TIMEOUT_MS = 15_000;
 
 // 새 탭을 열고 다 열릴 때까지 기다린다.
@@ -906,18 +904,4 @@ async function shareX({ dataUrl, text }) {
     args: [dataUrl],
   });
   return { attached: Boolean(injected?.result) };
-}
-
-async function shareKakao({ dataUrl, title, description, width, height }) {
-  if (!VOICE_SERVER_URL) throw new Error('공유 페이지 주소가 없습니다.');
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) throw new Error('그림이 없습니다.');
-  const tab = await openAndWait(VOICE_SERVER_URL);
-  // 그 사이 탭이 다른 주소로 옮겨 갔으면 넘기지 않는다.
-  if (!tab.url?.startsWith(VOICE_SERVER_URL)) throw new Error('공유 페이지가 아닙니다.');
-  await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    world: 'MAIN',
-    func: (card) => window.zetaShare?.(card),
-    args: [{ dataUrl, title, description, width, height }],
-  });
 }

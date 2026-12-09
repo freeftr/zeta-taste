@@ -5,6 +5,7 @@
   "type": "module",
   "description": "나의 Zeta MBTI 크롬 확장",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "test:all": "npm test && cd server && npm install --no-audit --no-fund && npm test"
   }
 }

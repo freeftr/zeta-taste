@@ -3,7 +3,7 @@
 import * as store from '../src/store.js';
 import { computeTaste, describeType, tagLabel } from '../src/taste.js';
 import { calendarDaysSince } from '../src/nudge.js';
-import { drawKakaoCard, drawShareCard } from './share-card.js';
+import { drawShareCard } from './share-card.js';
 
 const view = document.getElementById('view');
 let currentTab = 'taste';
@@ -245,7 +245,7 @@ function shareSection(state, type) {
   };
 
   // 공유하기: 이미지를 복사해 두고 올릴 곳을 고르게 한다.
-  // 웹에서는 카카오톡, X, 인스타그램에 이미지를 바로 실어 보낼 방법이 없어서, 복사해 둔 이미지를 붙여 넣게 한다.
+  // 웹에서는 X나 인스타그램에 이미지를 바로 실어 보낼 방법이 없어서, 복사해 둔 이미지를 붙여 넣게 한다.
   const share = async () => {
     shareTargets = true;
     shareMessage = (await copy())
@@ -262,23 +262,6 @@ function shareSection(state, type) {
       await navigator.share({ files: [file], title: SHARE_TEXT });
     } catch (error) {
       if (error?.name !== 'AbortError') say('공유 창을 열지 못했어요. 이미지 저장을 써 주세요.');
-    }
-  };
-
-  // 카카오톡: 공유 페이지를 새 탭으로 열고 카카오톡용 그림을 넘긴다. 거기서 친구나 채팅방을 골라 보낸다.
-  const kakao = async () => {
-    say('카카오톡 공유 창을 여는 중이에요...');
-    try {
-      const plot = top && state.plots[top[0]];
-      const image = await drawKakaoCard({
-        type,
-        character: plot && { name: plot.characterName, imageUrl: plot.characterImageUrl || plot.imageUrl },
-      });
-      const tags = type.top.slice(0, 3).map((t) => displayTag(t.tag)).join(' ');
-      const res = await send('share-kakao', { ...image, title: `나는 ${type.name}`, description: `${tags} 취향이래요. 제타에서 머문 시간으로 알아봤어요.` });
-      say(res.ok ? '새 탭에서 "카카오톡으로 보내기"를 눌러 주세요.' : '카카오톡 공유 창을 열지 못했어요. 이미지 저장을 써 주세요.');
-    } catch {
-      say('카카오톡 공유 창을 열지 못했어요. 이미지 저장을 써 주세요.');
     }
   };
 
@@ -323,7 +306,6 @@ function shareSection(state, type) {
       el(
         'div',
         { className: 'actions share-targets' },
-        el('button', { className: 'button small', onclick: kakao }, '카카오톡'),
         el('button', { className: 'button small', onclick: postToX }, 'X'),
         target('인스타그램', 'https://www.instagram.com/', '인스타 스토리는 휴대폰에서만 올릴 수 있어요. 이미지 저장으로 받아 휴대폰에서 올려 주세요.'),
         canSystemShare && el('button', { className: 'button small', onclick: systemShare }, '다른 앱'),

@@ -25,12 +25,6 @@ variable "daily_global_limit" {
   description = "하루에 새로 만드는 문구 수 상한. 넘으면 확장은 템플릿 문구를 쓴다."
 }
 
-variable "kakao_js_key" {
-  type        = string
-  default     = ""
-  description = "카카오톡 공유 페이지에 넣을 카카오 JavaScript 키. 웹 페이지에 그대로 실리는 공개 값이다. 비우면 공유 버튼이 꺼진다."
-}
-
 provider "aws" {
   profile = var.aws_profile
   region  = var.region
@@ -129,7 +123,6 @@ resource "aws_lambda_function" "voice" {
       ANTHROPIC_KEY_PARAM = local.key_param
       MODEL               = "claude-haiku-5-5"
       DAILY_GLOBAL_LIMIT  = tostring(var.daily_global_limit)
-      KAKAO_JS_KEY        = var.kakao_js_key
     }
   }
 
