@@ -7,12 +7,12 @@ export const CONVERSION_SECONDS = 5 * 60;
 const rate = (part, whole) => (whole ? part / whole : null);
 
 /**
- * @param nudges   [{ plotId, sentAt, clickedAt, returnedAt, preview }]
+ * @param nudges   [{ plotId, sentAt, clickedAt, returnedAt, preview }] preview 는 옛 버전의 미리보기 알림에만 있다.
  * @param recClicks [{ plotId, clickedAt, secondsAtClick }]
  * @param plays    { [plotId]: { seconds } }
  */
 export function computeMetrics(nudges, recClicks, plays, now) {
-  // 미리보기는 지표에서 뺀다. 24시간이 안 지난 알림은 복귀 여부가 아직 확정되지 않아 분모에서 뺀다.
+  // 옛 버전이 남긴 미리보기 알림 기록은 지표에서 뺀다. 지금은 preview 를 붙이는 곳이 없다. 24시간이 안 지난 알림은 복귀 여부가 아직 확정되지 않아 분모에서 뺀다.
   const real = nudges.filter((n) => !n.preview);
   const settled = real.filter((n) => n.returnedAt || now - n.sentAt >= DAY);
   const clicked = real.filter((n) => n.clickedAt);

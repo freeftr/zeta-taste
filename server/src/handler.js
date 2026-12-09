@@ -109,6 +109,9 @@ async function generateFollow(plot, follow) {
   return line ? { line, model: MODEL } : null;
 }
 
+// 문구가 있으면 200, 만들지 못했으면(null) 422 로 답한다.
+const reply = (voice) => (voice ? json(200, voice) : json(422, { error: 'unavailable' }));
+
 export async function handler(event) {
   const method = event.requestContext?.http?.method;
   if (method !== 'POST') return json(405, { error: 'method' });
@@ -122,9 +125,8 @@ export async function handler(event) {
 
   const pk = `voice#${cacheKey(input.plot, input.follow)}`;
   const cached = await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }));
-  if (cached.Item) {
-    return cached.Item.voice ? json(200, cached.Item.voice) : json(422, { error: 'unavailable' });
-  }
+  // 캐시의 voice: null 은 생성 실패를 FAILURE_CACHE_DAYS 동안 기억해 둔 것이다.
+  if (cached.Item) return reply(cached.Item.voice);
 
   // 설치 ID, IP, 전체 순서로 본다. 앞 한도에 걸린 요청이 전체 한도를 깎지 않게 전체를 마지막에 둔다.
   const ip = event.requestContext.http.sourceIp ?? 'unknown';
@@ -144,6 +146,11 @@ export async function handler(event) {
 
   // 이어 쓴 한 줄은 마지막 대사와 쉰 일수가 같을 때만 다시 쓰인다. 대화에서 나온 문장이라 오래 두지 않는다.
   const days = !voice ? FAILURE_CACHE_DAYS : input.follow ? FOLLOW_CACHE_DAYS : CACHE_DAYS;
-  await db.send(new PutCommand({ TableName: TABLE, Item: { pk, voice, expiresAt: now() + days * 86400 } }));
-  return voice ? json(200, voice) : json(422, { error: 'unavailable' });
+  // 저장에 실패해도 이미 한도와 생성 비용을 쓴 결과라 버리지 않고 돌려준다. 다음 요청이 다시 만들 뿐이다.
+  try {
+    await db.send(new PutCommand({ TableName: TABLE, Item: { pk, voice, expiresAt: now() + days * 86400 } }));
+  } catch (error) {
+    console.error('cache put failed', error?.name ?? '', error?.message ?? error);
+  }
+  return reply(voice);
 }

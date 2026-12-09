@@ -3,9 +3,9 @@
 // 검색에 쓸 취향 상위 태그 수
 export const QUERY_TAGS = 4;
 // 조합 안 작품이 이 수 이하면 끝까지 다 받는다.
-export const FULL_FETCH_LIMIT = 200;
+const FULL_FETCH_LIMIT = 200;
 // 그보다 많으면 제타가 앞에 둔 작품만 받는다.
-export const PARTIAL_FETCH = 100;
+const PARTIAL_FETCH = 100;
 // 처음 추천할 때 아직 안 해 본 후보가 이만큼 모이면 검색을 멈춘다.
 export const TARGET_CANDIDATES = 40;
 // 남은 후보가 이보다 적으면 검색 다음 쪽을 더 받는다.

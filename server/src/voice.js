@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 확장이 보낼 수 있는 칸과 길이. 이 밖의 칸이나 더 긴 값은 거절한다.
 // 서버는 프롬프트를 받지 않는다. 이 칸들을 서버 프롬프트에 끼워 넣을 뿐이다.
-export const LIMITS = {
+const LIMITS = {
   characterName: 30,
   plotName: 60,
   tag: 20,
@@ -59,7 +59,7 @@ export const OutputSchema = z.object({
   lines: z.array(z.string()).length(4),
 });
 
-export const MAX_LINE_LENGTH = 40;
+const MAX_LINE_LENGTH = 40;
 
 // 알림은 남이 볼 수 있는 화면에 뜬다. 모델이 지시를 어겨도 한 번 더 거른다.
 const BLOCKED = [
@@ -70,16 +70,13 @@ const BLOCKED = [
   /guest/i,
 ];
 
+// 공백 정규화가 줄바꿈까지 스페이스로 바꾸므로 여러 줄짜리 문구는 남지 않는다.
+// 길이는 확장이 일수로 바꿔 넣는 {days} 자리표시를 모두 빼고 잰다.
 export function checkLines(lines, maxLength = MAX_LINE_LENGTH) {
   const clean = lines.map((l) => l.replace(/\s+/g, ' ').trim());
-  const ok = clean.filter(
-    (l) =>
-      l.length > 0 &&
-      l.replace('{days}', '').length <= maxLength &&
-      !l.includes('\n') &&
-      !BLOCKED.some((re) => re.test(l)),
+  return clean.filter(
+    (l) => l.length > 0 && l.replaceAll('{days}', '').length <= maxLength && !BLOCKED.some((re) => re.test(l)),
   );
-  return ok;
 }
 
 // 같은 내용을 보낸 요청끼리만 결과를 같이 쓴다.

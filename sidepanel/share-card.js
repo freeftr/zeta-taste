@@ -10,11 +10,12 @@ const PRIMARY = '#6728ff';
 
 const font = (weight, size) => `${weight} ${size}px ${FONT}`;
 
-// 글자가 폭을 넘으면 넘지 않을 때까지 크기를 줄인다.
-function fitFont(ctx, text, weight, size, maxWidth, minSize = 40) {
+// 글자가 폭을 넘으면 넘지 않을 때까지 크기를 줄인다. MIN_FONT 보다 작게는 줄이지 않는다.
+const MIN_FONT = 40;
+function fitFont(ctx, text, weight, size, maxWidth) {
   let s = size;
   ctx.font = font(weight, s);
-  while (ctx.measureText(text).width > maxWidth && s > minSize) {
+  while (ctx.measureText(text).width > maxWidth && s > MIN_FONT) {
     s -= 4;
     ctx.font = font(weight, s);
   }
@@ -70,7 +71,7 @@ function drawAvatar(ctx, bitmap, cx, cy, radius) {
 /**
  * @param type      { name, focus }          취향 타입
  * @param tags      [{ label, share }]       상위 태그와 비율(0~1)
- * @param character { name, plotName, imageUrl, duration } 가장 오래 함께한 캐릭터. 없으면 null
+ * @param character { name, imageUrl, duration } 가장 오래 함께한 캐릭터. 없으면 null
  * @param works     [{ name, imageUrl }]     가장 오래 본 작품들. 다섯 개까지 그린다
  * @returns PNG Blob
  */

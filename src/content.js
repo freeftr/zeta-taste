@@ -28,6 +28,12 @@
   const every = (fn, ms) => timers.push(setInterval(fn, ms));
   const IN_FRAME = location.hostname === 'frame.pingpong.ai';
 
+  // 반복을 멈추고, 화면에 남은 버튼과 지켜보던 것도 함께 거둔다. 죽은 버튼이 대화방 위에 남지 않게 한다.
+  function stop() {
+    timers.forEach(clearInterval);
+    cleanups.forEach((fn) => fn());
+  }
+
   // 기록을 제타 계정마다 따로 두려고 지금 계정의 ID 를 읽는다.
   // 제타 웹이 이 브라우저의 저장소(USER_QUERY_SNAPSHOT)에 적어 둔 값이다. 로그인 토큰은 읽지 않고 제타 서버에 묻지도 않는다.
   // 로그인하지 않은 상태에도 제타가 임시 계정 ID 를 주므로 그 기록도 따로 쌓인다.
@@ -49,24 +55,13 @@
       const body = IN_FRAME ? message : { ...message, account: accountId() };
       chrome.runtime.sendMessage(body).catch(() => {});
     } catch {
-      // 반복을 멈추고, 화면에 남은 버튼과 지켜보던 것도 함께 거둔다. 죽은 버튼이 대화방 위에 남지 않게 한다.
-      timers.forEach(clearInterval);
-      cleanups.forEach((fn) => fn());
+      stop();
     }
   }
 
   // ── 대화 iframe ─────────────────────────────────────
 
-  if (IN_FRAME) {
-    every(() => {
-      if (Date.now() - lastActivityAt < TICK_SECONDS * 1000) send({ type: 'frame-activity' });
-    }, 10_000);
-    watchReplies();
-    return;
-  }
-
-  // ── 답장 감지 (대화 iframe) ─────────────────────────
-  // 메시지를 보내고 다른 탭으로 가 있는 사이 캐릭터의 답장이 오면 서비스 워커에 알린다.
+  // 답장 감지. 메시지를 보내고 다른 탭으로 가 있는 사이 캐릭터의 답장이 오면 서비스 워커에 알린다.
   // 그 탭을 보고 있었는지는 서비스 워커가 판단한다. 보고 있었으면 아무 일도 하지 않는다.
   //
   // 제타 대화 화면(실제 Chrome 에서 확인한 구조):
@@ -81,15 +76,18 @@
     let primed = false;
     let quiet;
 
+    const messageItems = () => document.querySelectorAll('[role="log"] [data-index]');
+    const isMine = (item) => Boolean(item.querySelector('.ml-auto .chat'));
+
     function lastMessage() {
       let last = null;
-      for (const item of document.querySelectorAll('[role="log"] [data-index]')) {
+      for (const item of messageItems()) {
         if (!last || Number(item.dataset.index) > Number(last.dataset.index)) last = item;
       }
       return last;
     }
 
-    // 캐릭터가 한 말의 앞부분과 말한 캐릭터의 이름을 뽑는다. 글자가 없으면 null.
+    // 여러 칸의 공백을 하나로 줄인다.
     const clean = (value) => value.replace(/\s+/g, ' ').trim();
 
     // 대사 칸 하나에서 실제로 한 말만 뽑는다.
@@ -124,13 +122,11 @@
         .filter((speech) => speech.text);
     }
 
-    // 새 답장을 알릴 때 쓴다. 메시지에서 처음 나온 말, 말이 없으면 해설을 돌려준다.
-    function readMessage(item) {
-      const first = speeches(item)[0];
-      if (first) return first;
+    // 답장에 글자가 들어왔는지 본다. 캐릭터의 말이 있거나, 말이 없으면 해설에 글자가 있으면 참이다.
+    function hasText(item) {
+      if (speeches(item).length) return true;
       const narration = item.querySelector('.chat');
-      const text = narration ? clean(narration.textContent).slice(0, REPLY_MAX) : '';
-      return text ? { name: '', text } : null;
+      return Boolean(narration && clean(narration.textContent));
     }
 
     // 서비스 워커가 "이 대화에서 마지막으로 나온 말이 뭐냐"고 물으면 말한 캐릭터와 함께 돌려준다.
@@ -138,8 +134,8 @@
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type !== 'last-message') return false;
       const wanted = clean(String(msg.name ?? ''));
-      const items = [...document.querySelectorAll('[role="log"] [data-index]')]
-        .filter((item) => !item.querySelector('.ml-auto .chat'))
+      const items = [...messageItems()]
+        .filter((item) => !isMine(item))
         .sort((a, b) => Number(b.dataset.index) - Number(a.dataset.index));
       for (const item of items) {
         const found = speeches(item)
@@ -166,15 +162,15 @@
       }
       if (index <= seenIndex) return;
       // 내가 보낸 메시지는 넘어간다.
-      if (item.querySelector('.ml-auto .chat')) {
+      if (isMine(item)) {
         seenIndex = index;
         return;
       }
-      const found = readMessage(item);
       // 아직 글자가 없으면 쓰는 중이다. 다음 변화 때 다시 본다.
-      if (!found) return;
+      if (!hasText(item)) return;
       seenIndex = index;
-      send({ type: 'reply', ...found });
+      // 서비스 워커는 답장이 왔다는 사실만 쓴다. 글자는 보내지 않는다.
+      send({ type: 'reply' });
     }
 
     const observer = new MutationObserver(() => {
@@ -183,6 +179,14 @@
     });
     observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     cleanups.push(() => observer.disconnect());
+  }
+
+  if (IN_FRAME) {
+    every(() => {
+      if (Date.now() - lastActivityAt < TICK_SECONDS * 1000) send({ type: 'frame-activity' });
+    }, 10_000);
+    watchReplies();
+    return;
   }
 
   // ── 바깥 문서 ───────────────────────────────────────
@@ -265,20 +269,25 @@
   const DOCK_POLL_MS = 5000;
   let dockPath = null;
   let dockAccount;
+  // 요청마다 번호를 붙인다. 서비스 워커가 답하는 데 걸리는 시간이 들쭉날쭉해서 응답이 보낸 순서대로 오지 않는다.
+  let dockRequestNo = 0;
 
   // 화면이 바뀔 때마다 누구 얼굴을 띄울지 서비스 워커에 묻는다. 방금 나온 대화방의 캐릭터로 바뀌어야 하기 때문이다.
   async function requestDock() {
+    const myNo = ++dockRequestNo;
     const askedOn = location.pathname;
     try {
-      if (!chrome.runtime?.id) return;
       const res = await chrome.runtime.sendMessage({ type: 'dock-request', account: accountId() });
+      // 그사이 새 요청을 보냈으면 이 응답은 옛것이다. 늦게 와서 새 화면을 덮지 않게 버린다.
+      if (myNo !== dockRequestNo) return;
       if (!res?.ok || location.pathname !== askedOn || inRoom()) return;
       const found = res.result;
       if (!found) dock.remove();
       // 같은 캐릭터가 이미 떠 있으면 펼친 상태를 그대로 둔다.
-      else if (found.plotId !== dock.plotId() || found.name !== dock.name() || (found.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) dock.show(found);
+      else if (!dock.isShowing(found)) dock.show(found);
     } catch {
-      // 확장과 연결이 끊긴 옛 스크립트는 조용히 넘어간다.
+      // 확장과 연결이 끊겼으면 버튼을 치우고 멈춘다.
+      if (!chrome.runtime?.id) stop();
     }
   }
   // 사이드 패널에서 캐릭터 버튼을 끄거나 켜면 바로 반영한다.
@@ -288,6 +297,12 @@
   });
 
   every(() => {
+    // 확장을 새로 고치면 이 탭의 스크립트는 연결이 끊긴다. 누를 수 없는 버튼이 남지 않게 바로 치우고 멈춘다.
+    // 서비스 워커는 제타 탭에 새 스크립트를 다시 싣지 않아서, 그대로 두면 페이지를 새로 고칠 때까지 남는다.
+    if (!chrome.runtime?.id) {
+      stop();
+      return;
+    }
     // 대화방에서는 대화를 방해하지 않게 지운다.
     if (inRoom() || sheetOpen()) {
       dock.remove();

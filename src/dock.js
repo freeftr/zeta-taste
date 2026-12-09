@@ -1,4 +1,4 @@
-// 제타 화면 오른쪽 아래에 떠 있는 캐릭터 버튼을 그린다. 콘텐츠 스크립트는 모듈을 쓸 수 없어서
+// 제타 화면과 다른 사이트의 오른쪽 아래에 떠 있는 캐릭터 버튼을 그린다. 콘텐츠 스크립트는 모듈을 쓸 수 없어서
 // 이 파일을 먼저 싣고, 뒤에 실리는 스크립트(content.js, dock-anywhere.js)가 createZetaDock 을 부른다.
 //
 // 가장 마지막에 대화한 캐릭터의 얼굴이 떠 있고, 누르면 펼쳐져 그 캐릭터가 말을 건다.
@@ -6,15 +6,14 @@
 
 /**
  * @param send    서비스 워커로 메시지를 보내는 함수
- * @param go      주소로 이동하는 함수 (url, toReply). 제타 안에서는 같은 탭에서, 다른 사이트에서는 새 탭으로 연다.
- *                toReply 가 참이면 답장이 온 대화방으로 가는 것이라, 그 대화방이 열린 탭으로 옮겨 간다.
+ * @param go      주소로 이동하는 함수 (url, toReply). 제타 안에서는 같은 탭으로 이동하고, 그 밖에는 서비스 워커(open-zeta)가
+ *                이미 열린 탭으로 옮기거나 새 탭을 연다. 제타 안에서도 toReply 가 참이면 답장이 온 대화방이 열린 탭으로 옮겨 간다.
  * @param anchor  화면 어디에 둘지 정하는 CSS (right, bottom)
  * @param visible 지금 탭이 보이는지
- * @param onClose 사용자가 펼친 화면을 접었을 때 부른다
  * @param guest   제타가 아닌 사이트에 그릴 때 참. 그 사이트가 사용자의 제타 사용을 알아채지 못하게 조심한다.
  */
 // eslint-disable-next-line no-unused-vars
-function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest = false }) {
+function createZetaDock({ send, go, anchor, visible, guest = false }) {
   // 제타 화면에서는 확장을 새로 고친 뒤 남은 옛 버튼을 찾아 지우려고 id 를 붙인다.
   // 다른 사이트에서는 id 를 붙이지 않는다. 그 사이트의 스크립트가 id 로 확장 사용자를 가려낼 수 있기 때문이다.
   const DOCK_ID = 'zeta-mbti-card';
@@ -102,14 +101,13 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
   let dockName = '';
   // 답장 말풍선을 보여 주는 시간
   const TOAST_MS = 12_000;
-  let isOpen = () => false;
   const removeDock = () => {
     host?.remove();
     host = null;
     if (!guest) document.getElementById(DOCK_ID)?.remove();
     dockPlotId = null;
     dockReplyAt = 0;
-    isOpen = () => false;
+    dockName = '';
   };
 
   // 보안 정책으로 바깥 그림을 막는 사이트가 있다(img-src). 그런 곳에서는 <img> 가 제타 사진을 못 불러온다.
@@ -292,7 +290,6 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     $('.off-yes').addEventListener('click', () => {
       send({ type: 'dock-off' });
       removeDock();
-      onClose();
     });
 
     // 펼칠 때마다 대사를 다시 받는다. 제타 대화방이 열려 있으면 그사이 온 마지막 말로 바뀐다.
@@ -327,14 +324,11 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     }
 
     $('.face').addEventListener('click', () => {
-      const open = $('.panel').hidden;
-      setOpen(open);
-      if (!open) onClose();
+      setOpen($('.panel').hidden);
     });
     $('.close').addEventListener('click', () => {
       setOpen(false);
       send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'close' });
-      onClose();
     });
     $('.go').addEventListener('click', () => {
       send({ type: 'card-action', kind: 'comeback', plotId: dock.plotId, action: 'open' });
@@ -347,17 +341,17 @@ function createZetaDock({ send, go, anchor, visible, onClose = () => {}, guest =
     dockReplyAt = dock.reply?.at ?? 0;
     dockName = dock.name;
     if (dock.open && visible()) setOpen(true, { auto: true });
-    isOpen = () => !$('.panel').hidden;
+  }
+
+  // 받은 캐릭터가 지금 떠 있는 버튼과 같은지 본다. 같으면 다시 그리지 않아 펼친 상태가 그대로 남는다.
+  // 같은 작품이어도 마지막에 말한 캐릭터가 바뀌거나 새 답장이 오면 다시 그려야 한다.
+  function isShowing(dock) {
+    return Boolean(host?.isConnected) && dock.plotId === dockPlotId && dock.name === dockName && (dock.reply?.at ?? 0) === dockReplyAt;
   }
 
   return {
     show: showDock,
     remove: removeDock,
-    exists: () => Boolean(host?.isConnected),
-    isOpen: () => isOpen(),
-    plotId: () => dockPlotId,
-    replyAt: () => dockReplyAt,
-    // 같은 작품이어도 마지막에 말한 캐릭터가 바뀌면 얼굴을 다시 그려야 한다.
-    name: () => dockName,
+    isShowing,
   };
 }

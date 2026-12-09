@@ -10,7 +10,6 @@ import {
   fetchSize,
   pickVariety,
   pruneShown,
-  QUERY_TAGS,
   queryKey,
   rankCandidates,
   REFILL_BELOW,
@@ -26,15 +25,22 @@ const DAY = 24 * 60 * 60 * 1000;
 const PLOT_CACHE_MS = 7 * DAY;
 const TAG_COUNT_CACHE_MS = 30 * DAY;
 const RECOMMEND_CACHE_MS = 6 * 60 * 60 * 1000;
-// 지금 제타를 하고 있으면 방해하지 않는다.
-const ACTIVE_NOW_MS = 10 * 60 * 1000;
 const NUDGE_ALARM = 'nudge-check';
 // 사이드 패널이 한 번에 요청할 수 있는 작품 수. sidepanel.js 도 같은 수로 나눠 보낸다.
 const ENSURE_PLOTS_MAX = 20;
 // 알림과 추천 클릭 기록은 최근 것만 남긴다.
 const MAX_HISTORY = 300;
+// 작품, 대화방, 계정 ID 는 모두 UUID 다.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// 제타 화면. 대화는 frame.pingpong.ai 의 iframe 안에서 열린다.
+const ZETA_PAGE = /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//;
 
-chrome.runtime.onInstalled.addListener(setup);
+chrome.runtime.onInstalled.addListener(async () => {
+  setup();
+  // 옛 버전은 다른 사이트용 스크립트를 따로 등록했다. 지금은 매니페스트로 실으니 지운다.
+  await chrome.scripting.unregisterContentScripts({ ids: ['dock-anywhere'] }).catch(() => {});
+  await injectIntoOpenTabs().catch(() => {});
+});
 chrome.runtime.onStartup.addListener(setup);
 
 function setup() {
@@ -87,12 +93,10 @@ const handlers = {
   account: () => true,
 };
 
-const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 // 제타 페이지가 보낸 메시지에는 지금 계정 ID 가 붙어 있다. 기록을 읽거나 쓰기 전에 그 계정으로 맞춘다.
 async function useAccount(msg, sender) {
   if (!('account' in msg) || !sender.tab?.url?.startsWith('https://zeta-ai.io/')) return;
-  const id = ACCOUNT_ID.test(String(msg.account)) ? msg.account : null;
+  const id = UUID.test(String(msg.account)) ? msg.account : null;
   // 계정이 바뀌면 앞 계정으로 하던 추천 계산을 이어 쓰지 않는다.
   if (await store.setAccount(id)) recommendInFlight = null;
 }
@@ -101,7 +105,7 @@ async function useAccount(msg, sender) {
 const PANEL_ONLY = new Set(['reset', 'set-settings', 'get-recommendations', 'ensure-plots', 'open-recommendation', 'open-play', 'open-room-list', 'share-x']);
 // 제타 화면에서만 보낼 수 있는 메시지. 다른 사이트에 실린 스크립트가 시간 기록이나 대화방 짝을 바꾸지 못하게 한다.
 const ZETA_ONLY = new Set(['tick', 'frame-activity', 'room-links', 'room-left', 'reply', 'account']);
-const fromZeta = (sender) => /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//.test(sender.url ?? sender.tab?.url ?? '');
+const fromZeta = (sender) => ZETA_PAGE.test(sender.url ?? sender.tab?.url ?? '');
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
@@ -148,7 +152,7 @@ async function recordTick({ seconds, roomId, activeAt }, sender) {
   if (plotId) await prepare(plotId);
 }
 
-// 시간이 쌓인 작품은 작품 정보와 말투 문구, 성별을 미리 받아 둔다. 성별은 말을 걸 캐릭터를 정하는 데 쓴다.
+// 시간이 쌓인 작품은 작품 정보와 말투 문구를 미리 받아 둔다.
 async function prepare(plotId) {
   const plot = await ensurePlot(plotId);
   if (plot && !plot.gone) await ensureVoice(plot);
@@ -174,8 +178,6 @@ async function linkRooms(pairs = [], source = 'list') {
   for (const plotId of merged) await prepare(plotId).catch(() => {});
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 // 작품을 찾기 전에 쌓인 시간을 작품 쪽으로 옮긴다. 옮긴 게 있으면 true.
 function mergeRoomInto(s, roomId, plotId) {
   const pending = s.plays[`room:${roomId}`];
@@ -192,6 +194,7 @@ function mergeRoomInto(s, roomId, plotId) {
 // 말 걸기를 받고 24시간 안에 제타에 돌아왔는지 기록한다.
 function markReturned(s, now) {
   for (const n of s.nudges) {
+    // 옛 버전이 남긴 미리보기 기록은 빼고 센다.
     if (!n.preview && !n.returnedAt && now - n.sentAt < DAY) n.returnedAt = now;
   }
 }
@@ -217,7 +220,7 @@ function ensurePlot(plotId) {
 }
 
 async function loadPlot(plotId) {
-  const { plots } = await store.load();
+  const { plots, epoch } = await store.load();
   const cached = plots[plotId] ?? null;
   const now = Date.now();
   if (cached?.gone) {
@@ -229,7 +232,6 @@ async function loadPlot(plotId) {
   }
   if (now - (plotFailedAt.get(plotId) ?? 0) < PLOT_RETRY_MS) return cached;
 
-  const { epoch } = await store.load();
   let fresh;
   try {
     fresh = await getPlot(plotId);
@@ -265,7 +267,21 @@ async function clientId() {
   return store.update((s) => (s.clientId ??= crypto.randomUUID()));
 }
 
-// 문구 서버에서 캐릭터 말투 문구와 성별을 받아 작품 정보에 붙인다.
+// 문구 서버에 부탁한다. 응답을 그대로 돌려주니 상태 코드는 부른 쪽이 본다.
+function postVoice(body) {
+  return fetch(VOICE_SERVER_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
+  });
+}
+
+// 옛 방식(VOICE_VERSION 이 다른)으로 만든 문구는 쓰지 않는다. 문구를 떼고 넘기면 템플릿 문구로 나간다.
+// 서버가 실패하면 ensureVoice 가 옛 문구가 붙은 작품을 그대로 돌려주므로, 문구를 쓰는 곳은 이것을 거친다.
+const usableVoice = (plot) => (plot?.voice?.v === VOICE_VERSION ? plot : { ...plot, voice: undefined });
+
+// 문구 서버에서 캐릭터 말투 문구를 받아 작품 정보에 붙인다.
 // 서버가 없거나 실패하면 그대로 두고, 말 걸기는 템플릿 문구로 나간다.
 // 서버가 실패한 작품은 한 시간 동안 다시 묻지 않는다. 시간이 15초마다 쌓일 때마다 서버를 부르지 않게 한다.
 // 실패 시각은 저장소에 남긴다. 메모리에만 두면 서비스 워커가 다시 뜰 때마다 풀린다.
@@ -285,12 +301,7 @@ async function ensureVoice(plot) {
 
   let voice = null;
   try {
-    const res = await fetch(VOICE_SERVER_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(voiceRequest(await clientId(), plot)),
-      signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
-    });
+    const res = await postVoice(voiceRequest(await clientId(), plot));
     if (res.ok) voice = { ...(await res.json()), v: VOICE_VERSION, fetchedAt: now };
     else if (res.status === 422) voice = { unavailable: true, v: VOICE_VERSION, fetchedAt: now };
   } catch {
@@ -422,19 +433,24 @@ async function computeRecommendations(force) {
   return recommendations;
 }
 
+// 추천 작품을 누른 기록. 누를 때까지 그 작품에 쌓인 시간도 함께 적어 추천 전환율을 본다.
+function pushRecClick(s, plotId, clickedAt) {
+  s.recClicks = [...s.recClicks, { plotId, clickedAt, secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
+}
+
 async function openRecommendation(plotId) {
-  await store.update((s) => {
-    s.recClicks = [...s.recClicks, { plotId, clickedAt: Date.now(), secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
-  });
+  await store.update((s) => pushRecClick(s, plotId, Date.now()));
   await chrome.tabs.create({ url: plotUrl(plotId) });
 }
 
-// 대화방을 알면 대화방으로, 모르면 작품 소개로 간다. 알림을 눌렀을 때와 같은 규칙이다.
+// 하던 작품으로 돌아가는 주소. 대화방을 알면 대화방으로, 모르면 작품 소개로 간다.
+// 사이드 패널, 알림, 캐릭터 버튼이 모두 이 규칙을 따른다.
+const playUrl = (plotId, play) => (play?.roomId ? roomUrl(play.roomId) : plotUrl(plotId));
+
 async function openPlay(plotId) {
   if (!UUID.test(String(plotId))) return false;
   const state = await store.load();
-  const roomId = state.plays[plotId]?.roomId;
-  await chrome.tabs.create({ url: roomId ? roomUrl(roomId) : plotUrl(plotId) });
+  await chrome.tabs.create({ url: playUrl(plotId, state.plays[plotId]) });
   return true;
 }
 
@@ -456,7 +472,7 @@ async function pruneCache() {
   });
 }
 
-// 후보가 지워졌거나 성별이 안 맞으면 다음 후보로 넘어간다. 이만큼까지 시도한다.
+// 후보가 지워졌거나 정보를 못 받았으면 다음 후보로 넘어간다. 이만큼까지 시도한다.
 const MAX_PICK_TRIES = 8;
 
 // 제타에 안 들어온 지 2, 4, 7, 14일째에 마지막에 하던 대화방의 캐릭터가 알림을 보낸다.
@@ -494,7 +510,7 @@ async function checkNudge() {
   let face = speaker.imageUrl;
   if (!message) {
     // 미리 받아 둔 문구는 작품의 첫 캐릭터 말투다. 얼굴과 이름도 그 캐릭터로 맞춘다.
-    message = nudgeMessage(await ensureVoice(plot), days, now).message;
+    message = nudgeMessage(usableVoice(await ensureVoice(plot)), days, now).message;
     title = plot.characterName;
     face = plot.characterImageUrl;
   }
@@ -520,12 +536,7 @@ async function checkNudge() {
 async function followLine(plot, speaker, lastLine, days) {
   if (!VOICE_SERVER_URL) return null;
   try {
-    const res = await fetch(VOICE_SERVER_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(followRequest(await clientId(), plot, speaker, lastLine, days)),
-      signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
-    });
+    const res = await postVoice(followRequest(await clientId(), plot, speaker, lastLine, days));
     if (!res.ok) return null;
     const { line } = await res.json();
     return typeof line === 'string' && line.trim() ? line.trim() : null;
@@ -534,17 +545,22 @@ async function followLine(plot, speaker, lastLine, days) {
   }
 }
 
+// 바이트를 base64 글자로 바꾼다. 한꺼번에 넘기면 인자 수 한도를 넘으니 32KB 씩 끊어 바꾼다.
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 // 알림 아이콘은 확장 안의 파일이나 data URL 만 받는다.
 async function notificationIcon(imageUrl) {
   try {
     const res = await fetch(imageUrl);
     if (!res.ok) throw new Error(String(res.status));
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return `data:${res.headers.get('content-type') ?? 'image/png'};base64,${btoa(binary)}`;
+    return `data:${res.headers.get('content-type') ?? 'image/png'};base64,${toBase64(await res.arrayBuffer())}`;
   } catch {
     return chrome.runtime.getURL('icons/icon128.png');
   }
@@ -560,9 +576,8 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
     if (nudge) nudge.clickedAt = Date.now();
     return s;
   });
-  // 하다가 만 대화방으로 바로 돌아간다. 대화방을 모르면 작품 소개로 간다.
-  const roomId = state.plays[plotId]?.roomId;
-  await chrome.tabs.create({ url: roomId ? roomUrl(roomId) : plotUrl(plotId) });
+  // 하다가 만 대화방으로 바로 돌아간다.
+  await chrome.tabs.create({ url: playUrl(plotId, state.plays[plotId]) });
 });
 
 // ── 제타 화면 안 캐릭터 버튼 ──────────────────────────
@@ -588,22 +603,23 @@ async function dockFor() {
     if (!plot?.characterName || plot.gone) continue;
     // 캐릭터 말투 문구는 잠깐만 기다린다. 얼굴이 늦게 뜨면 안 되니, 그 안에 못 받으면 기본 문구로 띄우고
     // 받아 둔 문구는 다음에 열 때 쓴다. 옛 방식으로 만든 문구는 쓰지 않는다.
-    const voiced = await Promise.race([
-      ensureVoice(plot).catch(() => plot),
-      new Promise((resolve) => setTimeout(() => resolve(plot), DOCK_VOICE_WAIT_MS)),
-    ]);
-    const speaker = voiced?.voice?.v === VOICE_VERSION ? voiced : { ...plot, voice: undefined };
+    const voiced = usableVoice(
+      await Promise.race([
+        ensureVoice(plot).catch(() => plot),
+        new Promise((resolve) => setTimeout(() => resolve(plot), DOCK_VOICE_WAIT_MS)),
+      ]),
+    );
 
     const days = daysSince(play.lastAt, now);
     // 같은 날에는 열 때마다 같은 말을 하게 날짜로 문구를 고른다.
-    const text = nudgeMessage(speaker, days, Math.floor(now / DAY));
+    const text = nudgeMessage(voiced, days, Math.floor(now / DAY));
     const slots = cardSlots(cards, now);
     // 이 작품의 대화방이 탭으로 열려 있으면 실제로 마지막에 나온 말을 보여 준다.
     const lastChat = play.roomId ? await lastChatInRoom(play.roomId).catch(() => null) : null;
     // 등장인물이 여럿인 작품에서는 마지막에 말한 캐릭터의 얼굴로 바꾼다. 얼굴과 말이 어긋나지 않게 한다.
     const speakerFace = lastChat?.name ? plot.characters?.find((c) => c.name === lastChat.name) : null;
     const speakerName = lastChat?.name || text.title;
-    // 대화방을 떠난 뒤에 온 말이면 새 답장이다.
+    // 대화방을 떠난 뒤에 온 말이면 새 답장이다. at 은 시각이 아니라 같은 말인지 가리는 번호다(textId).
     const seen = lastChat ? await seenChat(play.roomId) : undefined;
     const reply = lastChat && seen !== undefined && seen !== lastChat.text ? { name: speakerName, text: lastChat.text, at: textId(lastChat.text) } : null;
     const unread = !(cards.dockRead?.plotId === plotId && calendarDaysSince(cards.dockRead.at, now) === 0);
@@ -614,7 +630,7 @@ async function dockFor() {
       plotName: text.context,
       badge: days ? `${days}일째` : '오늘',
       imageUrl: speakerFace?.imageUrl || plot.characterImageUrl || plot.imageUrl,
-      url: play.roomId ? roomUrl(play.roomId) : plotUrl(plotId),
+      url: playUrl(plotId, play),
       // 아직 열어 보지 않은 말이 있으면 메신저처럼 얼굴에 1 을 붙인다. 열어 보면 그날은 사라진다.
       // 다른 탭을 보는 사이 이 캐릭터의 대화방에 답장이 와 있으면 말풍선으로 띄운다.
       ...(reply ? { reply, unread: true } : { unread }),
@@ -641,9 +657,7 @@ async function dockImage(url) {
   const canvas = new OffscreenCanvas(DOCK_IMAGE_SIZE, DOCK_IMAGE_SIZE);
   canvas.getContext('2d').drawImage(bitmap, (DOCK_IMAGE_SIZE - width) / 2, (DOCK_IMAGE_SIZE - height) / 2, width, height);
   const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
-  let binary = '';
-  for (const byte of new Uint8Array(await blob.arrayBuffer())) binary += String.fromCharCode(byte);
-  return btoa(binary);
+  return toBase64(await blob.arrayBuffer());
 }
 
 // 다른 사이트에 떠 있는 버튼에서 제타를 새 탭으로 연다. 제타 주소만 연다.
@@ -756,7 +770,6 @@ function textId(text) {
 // 내 컴퓨터의 파일(file://)은 사용자가 확장 세부정보에서 "파일 URL에 대한 액세스 허용"을 켜야 한다.
 
 const OTHER_SITES = ['http://*/*', 'https://*/*', 'file:///*'];
-const ZETA_PAGE = /^https:\/\/(zeta-ai\.io|frame\.pingpong\.ai)\//;
 
 // 콘텐츠 스크립트는 새로 여는 페이지부터 실린다. 확장을 설치하거나 새로 고친 순간 이미 열려 있던 탭에도
 // 바로 보이게 직접 싣는다. 제타 탭은 시간 기록 스크립트까지 다시 붙어야 해서 새로 고침에 맡긴다.
@@ -775,12 +788,6 @@ async function injectIntoOpenTabs() {
 async function setSettings(patch) {
   return typeof patch?.enabled === 'boolean' ? store.saveSettings({ enabled: patch.enabled }) : store.loadSettings();
 }
-
-chrome.runtime.onInstalled.addListener(async () => {
-  // 옛 버전은 다른 사이트용 스크립트를 따로 등록했다. 지금은 매니페스트로 실으니 지운다.
-  await chrome.scripting.unregisterContentScripts({ ids: ['dock-anywhere'] }).catch(() => {});
-  await injectIntoOpenTabs().catch(() => {});
-});
 
 // 펼쳤을 때 아래에 보여 줄 추천 작품. 이미 대화한 작품과 지워진 작품은 뺀다.
 async function dockRecs() {
@@ -815,7 +822,7 @@ async function dockExtras(currentPlotId) {
       id,
       name: state.plots[id].characterName,
       imageUrl: state.plots[id].characterImageUrl || state.plots[id].imageUrl,
-      url: play.roomId ? roomUrl(play.roomId) : plotUrl(id),
+      url: playUrl(id, play),
     }));
   return {
     type: type && { name: type.name, focus: type.focus, tags: type.top.slice(0, 3).map((t) => `#${tagLabel(t.tag)}`) },
@@ -837,34 +844,31 @@ async function recordCardAction({ kind, plotId, action }) {
   const now = Date.now();
   await store.update((s) => {
     const c = { ...emptyCards(), ...s.cards };
-    if (action === 'shown') {
+    // 'shown' 은 다시 온 캐릭터 카드만 보낸다. 추천 카드는 누를 때('open')만 온다.
+    if (action === 'shown' && kind === 'comeback') {
       c.lastAt = now;
-      if (kind === 'comeback') c.comebackAt[plotId] = now;
-      else {
-        c.lastRecommendAt = now;
-        c.recommendAt[plotId] = now;
-      }
+      c.comebackAt[plotId] = now;
     }
     c.events = [...c.events, { kind, plotId, action, at: now }].slice(-200);
     s.cards = c;
-    if (action === 'open' && kind === 'recommend') {
-      s.recClicks = [...s.recClicks, { plotId, clickedAt: now, secondsAtClick: s.plays[plotId]?.seconds ?? 0 }].slice(-MAX_HISTORY);
-    }
+    if (action === 'open' && kind === 'recommend') pushRecClick(s, plotId, now);
   });
 }
 
-// ── 공유 탭 열기 ─────────────────────────────────────
-// 공유할 사이트의 탭을 열고 다 열릴 때까지 기다린다. 너무 오래 걸리면 포기한다.
-const SHARE_PAGE_TIMEOUT_MS = 15_000;
+// ── X 공유 ───────────────────────────────────────────
+// X 글쓰기 주소는 글자만 받는다. 그래서 글쓰기 창이 열리면 그 창의 파일 칸에 카드 그림을 넣어 둔다.
+// 글을 올리는 것은 사용자가 직접 누른다. 그림을 못 넣으면 사용자가 복사해 둔 그림을 붙여 넣는다.
 
-// 새 탭을 열고 다 열릴 때까지 기다린다.
-async function openAndWait(url) {
+const X_TAB_TIMEOUT_MS = 15_000;
+
+// X 탭을 열고 다 열릴 때까지 기다린다. 너무 오래 걸리면 포기한다.
+async function openXTab(url) {
   const tab = await chrome.tabs.create({ url });
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
       reject(new Error('페이지가 열리지 않았습니다.'));
-    }, SHARE_PAGE_TIMEOUT_MS);
+    }, X_TAB_TIMEOUT_MS);
     const listener = (id, info) => {
       if (id !== tab.id || info.status !== 'complete') return;
       clearTimeout(timer);
@@ -876,11 +880,8 @@ async function openAndWait(url) {
   return chrome.tabs.get(tab.id);
 }
 
-// ── X 공유 ───────────────────────────────────────────
-// X 글쓰기 주소는 글자만 받는다. 그래서 글쓰기 창이 열리면 그 창의 파일 칸에 카드 그림을 넣어 둔다.
-// 글을 올리는 것은 사용자가 직접 누른다. 그림을 못 넣으면 사용자가 복사해 둔 그림을 붙여 넣는다.
 async function shareX({ dataUrl, text }) {
-  const tab = await openAndWait(`https://x.com/intent/post?text=${encodeURIComponent(String(text ?? '').slice(0, 200))}`);
+  const tab = await openXTab(`https://x.com/intent/post?text=${encodeURIComponent(String(text ?? '').slice(0, 200))}`);
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return { attached: false };
   // 로그인 화면 같은 다른 주소로 옮겨 갔으면 넣지 않는다.
   if (!/^https:\/\/(x|twitter)\.com\//.test(tab.url ?? '')) return { attached: false };

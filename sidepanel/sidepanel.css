@@ -44,7 +44,6 @@ h2 {
   font-weight: 600;
 }
 
-.sub,
 .muted {
   margin: 2px 0 0;
   color: var(--muted);
@@ -246,26 +245,7 @@ button.card:hover {
   background: var(--primary);
 }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.stat {
-  padding: 12px;
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.stat .value {
-  margin-top: 2px;
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 제타 "대화 시작하기" 버튼: 보라, 높이 48px, 모서리 6px */
+/* 기본 버튼: 회색 면, 높이 40px, 모서리 6px */
 .button {
   height: 40px;
   padding: 0 16px;
@@ -279,6 +259,7 @@ button.card:hover {
   cursor: pointer;
 }
 
+/* 제타 "대화 시작하기" 버튼: 보라, 높이 48px, 모서리 6px */
 .button.primary {
   width: 100%;
   height: 48px;

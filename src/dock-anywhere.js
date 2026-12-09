@@ -3,7 +3,8 @@
 // 설정 탭에서 캐릭터 팝업과 알림을 끄면 서비스 워커가 띄울 것이 없다고 답해 사라진다.
 
 (() => {
-  // 광고 같은 안쪽 프레임에는 그리지 않는다.
+  // 광고 같은 안쪽 프레임에는 그리지 않는다. 매니페스트와 executeScript 모두 맨 위 문서에만 싣지만,
+  // 설정이 바뀔 때를 대비해 한 번 더 막는다.
   if (window.top !== window) return;
   // 확장을 설치하거나 새로 고칠 때 열려 있던 탭에는 직접 싣는다. 같은 페이지에 두 번 실리지 않게 한다.
   if (window.__zetaMbtiDock) return;
@@ -39,7 +40,7 @@
       const res = await chrome.runtime.sendMessage({ type: 'dock-request' });
       if (!res?.ok) return;
       if (!res.result) dock.remove();
-      else if (res.result.plotId !== dock.plotId() || res.result.name !== dock.name() || (res.result.reply?.at ?? 0) !== dock.replyAt() || !dock.exists()) {
+      else if (!dock.isShowing(res.result)) {
         // 다른 사이트에서는 스스로 펼치지 않는다. 보던 화면을 가리지 않게 얼굴만 둔다.
         dock.show({ ...res.result, open: false });
       }

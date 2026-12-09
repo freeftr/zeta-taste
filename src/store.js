@@ -1,4 +1,4 @@
-// chrome.storage.local 에 상태 하나(state)를 통째로 저장한다.
+// chrome.storage.local 에 계정마다 상태 하나를 통째로 저장하고, 브라우저에 딸린 설정은 따로 둔다.
 // 탭 여러 개에서 동시에 시간이 들어와도 덮어쓰지 않게 쓰기를 한 줄로 세운다.
 
 import { emptyCards } from './card.js';
@@ -9,6 +9,9 @@ import { emptyCards } from './card.js';
 // - state: 계정을 나누기 전 버전이 남긴 기록. 처음 확인된 계정으로 옮긴다.
 const ACCOUNT_KEY = 'account';
 const LEGACY_KEY = 'state';
+// 캐릭터 팝업과 알림을 켜고 끄는 설정 하나. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
+// - enabled: 화면 오른쪽 아래의 캐릭터 팝업을 띄우고, 며칠 쉰 캐릭터의 알림을 보낸다
+const SETTINGS_KEY = 'settings';
 // 제타가 계정 정보를 아직 적어 두지 않았을 때 쓰는 빈 자리
 export const NO_ACCOUNT = 'none';
 const keyOf = (account) => `state:${account}`;
@@ -21,9 +24,6 @@ async function currentKey() {
 // 이 키가 바뀌면 화면을 다시 그려야 한다.
 export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key === SETTINGS_KEY || key.startsWith('state:');
 
-// 캐릭터 팝업과 알림을 켜고 끄는 설정 하나. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
-// - enabled: 화면 오른쪽 아래의 캐릭터 팝업을 띄우고, 며칠 쉰 캐릭터의 알림을 보낸다
-const SETTINGS_KEY = 'settings';
 export const DEFAULT_SETTINGS = { enabled: true };
 
 export async function loadSettings() {

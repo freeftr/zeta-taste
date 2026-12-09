@@ -52,6 +52,10 @@ const empty = (text) => el('p', { className: 'empty' }, text);
 
 const displayTag = (tag) => `#${tagLabel(tag)}`;
 
+// 작품을 찾은 기록을 오래 머문 순으로 늘어놓는다.
+const playsByTime = (state) =>
+  Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.seconds - a.seconds);
+
 // 누르면 하던 대화방으로 돌아가는 카드에 붙이는 설정
 const openPlay = (state, plotId) => (state.plots[plotId]?.gone ? undefined : () => send('open-play', { plotId }));
 
@@ -102,7 +106,8 @@ async function requestPlots(state, plotIds) {
   const failed = res.ok ? res.result ?? [] : need;
   if (!failed.length) return;
   failed.forEach((id) => failedPlots.add(id));
-  if (currentTab !== 'recommend') render();
+  // 실패 표시는 순위 탭에만 있다.
+  if (currentTab === 'ranking') render();
 }
 
 // 받기에 실패한 작품은 "불러오는 중" 대신 못 불러왔다고 보여 준다.
@@ -141,7 +146,7 @@ const firstGuide = () =>
 // ── 탭: 순위 ─────────────────────────────────────────
 
 function renderRanking(state) {
-  const plays = Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.seconds - a.seconds);
+  const plays = playsByTime(state);
   const pendingRooms = Object.keys(state.plays).length - plays.length;
 
   if (!plays.length) {
@@ -182,30 +187,42 @@ let shareCard = null; // { url, blob }
 let shareMessage = '';
 let shareTargets = false; // 공유 창이 없을 때 올릴 곳 버튼을 보여 줄지
 const SHARE_TEXT = '나의 Zeta MBTI';
+// 카드를 그리는 중인지. 그리는 사이 화면을 다시 그려도 버튼이 다시 눌리지 않게 모듈에 둔다.
+let shareBusy = false;
+// 카드를 지울 때마다 1씩 올린다. 그리기가 끝났을 때 번호가 달라졌으면 그 사이 계정이 바뀌었거나 초기화한 것이라 결과를 버린다.
+let shareGen = 0;
 
 function clearShareCard() {
   if (shareCard) URL.revokeObjectURL(shareCard.url);
   shareCard = null;
   shareMessage = '';
   shareTargets = false;
+  shareBusy = false;
+  shareGen += 1;
 }
 
 // 공유 카드 구역: 만들기 버튼, 만든 카드 미리보기, 공유하기와 이미지 저장
 function shareSection(state, type) {
-  const plays = Object.entries(store.resolvedPlays(state)).sort(([, a], [, b]) => b.seconds - a.seconds);
+  const plays = playsByTime(state);
   // 가장 오래 함께한 캐릭터. 지워진 작품이나 정보를 못 받은 작품은 건너뛴다.
   const top = plays.find(([id]) => state.plots[id]?.characterName && !state.plots[id].gone);
 
   const make = el('button', {
     className: 'button primary share-make',
-    textContent: shareCard ? '다시 만들기' : '내 ZBTI 공유하기',
+    textContent: shareBusy ? '만드는 중...' : shareCard ? '다시 만들기' : '내 ZBTI 공유하기',
+    disabled: shareBusy,
     onclick: async () => {
+      if (shareBusy) return;
       make.disabled = true;
       make.textContent = '만드는 중...';
       clearShareCard();
+      const gen = shareGen;
+      shareBusy = true;
+      let blob = null;
+      let message = '';
       try {
         const plot = top && state.plots[top[0]];
-        const blob = await drawShareCard({
+        blob = await drawShareCard({
           type,
           tags: type.top.map((t) => ({ label: displayTag(t.tag), share: t.share })),
           character: plot && {
@@ -220,10 +237,14 @@ function shareSection(state, type) {
             .slice(0, 5)
             .map((p) => ({ name: p.name, imageUrl: p.imageUrl || p.characterImageUrl })),
         });
-        shareCard = { blob, url: URL.createObjectURL(blob) };
       } catch (error) {
-        shareMessage = '카드를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+        message = '카드를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.';
       }
+      // 그리는 사이 카드가 지워졌으면 앞 기록으로 만든 결과다. objectURL 을 만들기 전이라 그냥 버린다.
+      if (gen !== shareGen) return;
+      shareBusy = false;
+      if (blob) shareCard = { blob, url: URL.createObjectURL(blob) };
+      shareMessage = message;
       render();
     },
   });
@@ -286,7 +307,7 @@ function shareSection(state, type) {
       textContent: label,
       onclick: async () => {
         const copied = await copy();
-        if (url) chrome.tabs.create({ url });
+        chrome.tabs.create({ url });
         say(copied ? hint : '이미지를 복사하지 못했어요. 이미지 저장을 눌러 파일로 올려 주세요.');
       },
     });
@@ -460,11 +481,8 @@ async function renderNudge() {
         setTimeout(() => currentTab === 'nudge' && render(), RESET_CONFIRM_MS);
         return;
       }
-      resetArmedAt = 0;
-      requestedPlots.clear();
-      failedPlots.clear();
       // 지운 기록으로 만든 공유 카드가 남아 보이지 않게 함께 지운다.
-      clearShareCard();
+      forgetPanelState();
       await send('reset');
     },
   });
@@ -483,6 +501,14 @@ async function renderNudge() {
       el('div', { className: 'actions' }, resetButton),
     ),
   ];
+}
+
+// 기록 주인이 바뀌면 이전 기록에서 나온 것을 모두 버린다.
+function forgetPanelState() {
+  requestedPlots.clear();
+  failedPlots.clear();
+  resetArmedAt = 0;
+  clearShareCard();
 }
 
 // ── 그리기 ──────────────────────────────────────────
@@ -546,24 +572,22 @@ async function applyIntent() {
   return true;
 }
 
+// 패널이 열려 있는 동안 캐릭터 버튼을 다시 누르면 그 요청을 바로 따른다.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.panelIntent?.newValue) applyIntent();
 });
 
-// 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
 // 알림을 껐다 켜면 설정 탭을 다시 그린다.
 chrome.notifications.onPermissionLevelChanged.addListener(() => {
   if (currentTab === 'nudge') render();
 });
 
+// 대화 중에 시간이 쌓이면 화면도 따라 바뀐다. 추천 탭은 검색을 다시 하지 않도록 직접 누를 때만 바꾼다.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !Object.keys(changes).some(store.isStateKey)) return;
   // 제타 계정이 바뀌면 다른 사람의 기록이 남아 보이지 않게 어느 탭이든 바로 다시 그린다.
   if (changes.account) {
-    requestedPlots.clear();
-    failedPlots.clear();
-    resetArmedAt = 0;
-    clearShareCard();
+    forgetPanelState();
     render();
     return;
   }
