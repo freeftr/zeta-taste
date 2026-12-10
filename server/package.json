@@ -7,7 +7,9 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "bundle": "rm -rf dist && mkdir -p dist && cp -r src package.json package-lock.json dist/ && cd dist && npm ci --omit=dev --no-audit --no-fund",
-    "deploy": "npm test && npm run bundle && terraform -chdir=infra apply"
+    "deploy": "npm test && npm run bundle && terraform -chdir=infra apply",
+    "stats:local": "node scripts/stats-local.js",
+    "deploy:stats": "npm test && npm run bundle && terraform -chdir=infra-stats apply"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

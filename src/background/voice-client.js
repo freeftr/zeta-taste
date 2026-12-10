@@ -15,10 +15,6 @@ const VOICE_UNAVAILABLE_MS = 2 * DAY;
 
 const voiceInFlight = new Set();
 
-async function clientId() {
-  return store.update((s) => (s.clientId ??= crypto.randomUUID()));
-}
-
 // 문구 서버에 부탁한다. 응답을 그대로 돌려주니 상태 코드는 부른 쪽이 본다.
 function postVoice(body) {
   return fetch(VOICE_SERVER_URL, {
@@ -45,7 +41,7 @@ export async function ensureVoice(plot) {
 
   let voice = null;
   try {
-    const res = await postVoice(voiceRequest(await clientId(), plot));
+    const res = await postVoice(voiceRequest(await store.installId(), plot));
     if (res.ok) voice = { ...(await res.json()), v: VOICE_VERSION, fetchedAt: now };
     else if (res.status === 422) voice = { unavailable: true, v: VOICE_VERSION, fetchedAt: now };
   } catch {
@@ -65,7 +61,7 @@ export async function ensureVoice(plot) {
 export async function followLine(plot, speaker, lastLine, days) {
   if (!VOICE_SERVER_URL) return null;
   try {
-    const res = await postVoice(followRequest(await clientId(), plot, speaker, lastLine, days));
+    const res = await postVoice(followRequest(await store.installId(), plot, speaker, lastLine, days));
     if (!res.ok) return null;
     const { line } = await res.json();
     return typeof line === 'string' && line.trim() ? line.trim() : null;

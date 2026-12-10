@@ -9,9 +9,12 @@ import { emptyCards } from '../core/card.js';
 // - state: 계정을 나누기 전 버전이 남긴 기록. 처음 확인된 계정으로 옮긴다.
 const ACCOUNT_KEY = 'account';
 const LEGACY_KEY = 'state';
-// 캐릭터 팝업과 알림을 켜고 끄는 설정 하나. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
+// 설정. 계정이 아니라 이 브라우저에 딸린 값이라 계정별 기록과 따로 둔다.
 // - enabled: 화면 오른쪽 아래의 캐릭터 팝업을 띄우고, 며칠 쉰 캐릭터의 알림을 보낸다
+// - shareStats: 취향 통계에 참여한다. 기본은 꺼짐이고, 켠 사람만 서버로 프로필을 올린다
 const SETTINGS_KEY = 'settings';
+// 취향 통계 서버에 마지막으로 올린 프로필과 시각 { key, at }. 서버가 설치마다 하나만 두므로 브라우저에 하나만 둔다.
+const STATS_SENT_KEY = 'statsSent';
 // 제타가 계정 정보를 아직 적어 두지 않았을 때 쓰는 빈 자리
 export const NO_ACCOUNT = 'none';
 const keyOf = (account) => `state:${account}`;
@@ -24,12 +27,12 @@ async function currentKey() {
 // 이 키가 바뀌면 화면을 다시 그려야 한다.
 export const isStateKey = (key) => key === ACCOUNT_KEY || key === LEGACY_KEY || key === SETTINGS_KEY || key.startsWith('state:');
 
-export const DEFAULT_SETTINGS = { enabled: true };
+export const DEFAULT_SETTINGS = { enabled: true, shareStats: false };
 
 export async function loadSettings() {
   const { [SETTINGS_KEY]: saved } = await chrome.storage.local.get(SETTINGS_KEY);
   // 옛 버전은 dock 이라는 이름으로 저장했다.
-  return { enabled: saved?.enabled ?? saved?.dock ?? DEFAULT_SETTINGS.enabled };
+  return { enabled: saved?.enabled ?? saved?.dock ?? DEFAULT_SETTINGS.enabled, shareStats: saved?.shareStats ?? DEFAULT_SETTINGS.shareStats };
 }
 
 export async function saveSettings(patch) {
@@ -37,6 +40,13 @@ export async function saveSettings(patch) {
   await chrome.storage.local.set({ [SETTINGS_KEY]: next });
   return next;
 }
+
+export async function loadStatsSent() {
+  const { [STATS_SENT_KEY]: sent } = await chrome.storage.local.get(STATS_SENT_KEY);
+  return sent ?? null;
+}
+
+export const saveStatsSent = (sent) => (sent ? chrome.storage.local.set({ [STATS_SENT_KEY]: sent }) : chrome.storage.local.remove(STATS_SENT_KEY));
 
 function emptyState() {
   return {
@@ -58,8 +68,10 @@ function emptyState() {
     cards: emptyCards(),
     // 추천으로 보여 준 작품과 시각. 취향이 바뀌어도 이어 쓴다.
     shownAt: {},
-    // 문구 서버에 보내는 무작위 설치 ID. 제타 계정과 연결되지 않는다.
+    // 문구 서버와 취향 통계 서버에 보내는 무작위 설치 ID. 제타 계정과 연결되지 않는다.
     clientId: null,
+    // 취향 통계 서버에서 받아 둔 집계 { cohort, cohortFor, checkedAt, failed }. 참여하지 않으면 null.
+    stats: null,
   };
 }
 
@@ -124,6 +136,9 @@ export function update(fn) {
   queue = run.catch(() => {});
   return run;
 }
+
+// 서버에 보내는 설치 ID. 없으면 만든다.
+export const installId = () => update((s) => (s.clientId ??= crypto.randomUUID()));
 
 // 지금 계정의 기록을 모두 지운다. 옛 버전이 남긴 키까지 지우려고 통째로 바꾼다.
 // 설치 ID 는 남긴다. 제타 계정과 연결되지 않는 값이고, 지우면 문구 서버의 설치당 하루 한도가 풀린다.

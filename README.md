@@ -159,6 +159,19 @@ cd server && npm install && npm test    # 문구 서버
 
 알림과 팝업의 캐릭터 문구는 문구 서버가 만듭니다. 서버는 이미 AWS Lambda에 배포되어 있어서, 확장만 설치하면 따로 띄울 것이 없습니다. 서버가 하는 일과 남용을 막는 방법은 [docs/DESIGN.md](docs/DESIGN.md) 의 "문구 서버" 절에 있습니다.
 
+
+## 취향 통계 서버
+
+설정에서 "취향 통계에 참여"를 켠 사람의 취향을 이름 없이 모아, 같은 태그를 즐겨 보는 사람들이 오래 본 작품을 돌려주는 서버입니다. 기본은 꺼짐이고, 무엇을 보내고 어떻게 거르는지는 [docs/DESIGN.md](docs/DESIGN.md) 의 "취향 통계 서버" 절에 있습니다.
+
+서버는 문구 서버와 따로 AWS Lambda에 배포되어 있고, 주소는 `src/core/stats.js` 의 `STATS_SERVER_URL` 에 들어 있습니다. 이 값을 비우면 기능이 화면에 나오지 않습니다. 배포된 서버를 건드리지 않고 보려면 메모리 저장소로 띄운 서버에 붙입니다.
+
+```bash
+cd server && npm install && npm run stats:local    # http://localhost:8787/
+```
+
+그다음 `STATS_SERVER_URL` 을 `http://localhost:8787/` 로 바꾸고 확장을 새로 고칩니다. 서버를 고쳐 다시 배포할 때는 `server/` 에서 `npm run deploy:stats` 를 씁니다.
+
 ## 더 읽을거리
 
 - [docs/DESIGN.md](docs/DESIGN.md): 왜 만들었나, 기능 상세, 동작 방식, 구조, 데이터와 개인 정보, 한계와 다음 단계

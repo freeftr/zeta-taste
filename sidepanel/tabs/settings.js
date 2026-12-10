@@ -1,7 +1,8 @@
-// 설정 탭. 캐릭터 팝업과 알림을 켜고 끄는 스위치가 하나 있다.
+// 설정 탭. 캐릭터 팝업과 알림을 켜고 끄는 스위치와, 취향 통계에 참여하는 스위치가 있다.
 // 그 아래에서는 알림이 실제로 도착하도록 알림 상태를 보여 주고 켜는 법을 안내하며, 기록을 초기화할 수 있다.
 
 import * as store from '../../src/platform/store.js';
+import { STATS_SERVER_URL } from '../../src/core/stats.js';
 import { el, send } from '../ui.js';
 
 const RESET_CONFIRM_MS = 5000;
@@ -52,6 +53,17 @@ function dockSettings(settings, fileAccess) {
   ];
 }
 
+// 취향 통계 참여. 기본은 꺼짐이다. 무엇을 보내는지 스위치 옆에 그대로 적는다.
+function statsSettings(settings) {
+  if (!STATS_SERVER_URL) return null;
+  return switchRow({
+    title: '취향 통계에 참여',
+    note: '즐겨 보는 태그 5개와 오래 본 작품 5개를 이름 없이 보내고, 같은 취향의 사람들이 오래 본 작품을 받아 봐요. 대화 내용, 제타 계정, 정확한 시간은 보내지 않아요. 끄면 서버에서 바로 지워요.',
+    checked: settings.shareStats,
+    onchange: (on) => send('set-settings', { settings: { shareStats: on } }),
+  });
+}
+
 // 초기화는 두 번 눌러야 한다. 확인 단계는 화면을 다시 그려도 유지하고 5초 뒤 풀린다. 대화 중에는 15초마다 화면이 다시 그려지기 때문이다.
 function resetButton(ctx) {
   const armed = () => Date.now() - resetArmedAt < RESET_CONFIRM_MS;
@@ -79,6 +91,7 @@ export async function render(_state, _options, ctx) {
   const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
   return [
     dockSettings(settings, fileAccess),
+    statsSettings(settings),
     el('h2', {}, '알림 상태'),
     notificationStatus(level),
     el(
