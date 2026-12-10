@@ -6,7 +6,7 @@
 import { computeTaste } from './taste.js';
 
 // 취향 통계 서버(server/infra-stats)의 함수 URL. 비어 있으면 이 기능은 화면에 나오지 않는다.
-export const STATS_SERVER_URL = '';
+export const STATS_SERVER_URL = 'https://mdk6k2yxijxzkoru2bkz672mfe0lmokn.lambda-url.ap-northeast-2.on.aws/';
 
 export const STATS_TAGS = 5;
 export const STATS_PLOTS = 5;
